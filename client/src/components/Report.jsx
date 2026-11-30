@@ -1,7 +1,8 @@
 import { useMemo, useRef } from 'react';
 import { displayHost, displayPath, formatDuration, formatTime } from '../format.js';
 import { useI18n } from '../i18n.js';
-import { CHECKS, IMPACTS, summarizeReport } from '../reportData.js';
+import { guidanceFor } from '../guidance.js';
+import { CHECKS, IMPACTS, SCORE_LEVELS, summarizeReport } from '../reportData.js';
 import { PageMap, PageMapLegend, PageTile, tileKind } from './PageMap.jsx';
 
 const MAX_RULES = 5;
@@ -171,6 +172,167 @@ function Violation({ violation }) {
   );
 }
 
+function Medal({ level }) {
+  const fill = { gold: '#B8860B', silver: '#6E7681', bronze: '#9A5B2E', none: '#C9C5BC' }[level];
+  return (
+    <svg className="medal" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+      <path d="M20 4h10l4 18h-10z M44 4H34l-4 18h10z" fill={level === 'none' ? '#E4E2DC' : '#012866'} />
+      <circle cx="32" cy="40" r="20" fill={fill} />
+      <circle cx="32" cy="40" r="13" fill="none" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="2" />
+    </svg>
+  );
+}
+
+/** US-14: the website's score, why it got it, and what it takes to reach the next level. */
+function ScoreCard({ score, partial }) {
+  const { t, count, impact } = useI18n();
+  const reached = SCORE_LEVELS.indexOf(score.level);
+  let next = t('scoreTop');
+  if (score.next) {
+    next = score.next.impact
+      ? t('scoreNextImpact', {
+          issues: count(score.next.issues, 'issue'),
+          impact: impact(score.next.impact).toLowerCase(),
+          level: t(`score_${score.next.level}`),
+        })
+      : t('scoreNextAll', { issues: count(score.next.issues, 'issue'), level: t(`score_${score.next.level}`) });
+  }
+  return (
+    <section className={`panel score score-${score.level}`} aria-labelledby="score-title">
+      <Medal level={score.level} />
+      <div className="score-text">
+        <h2 id="score-title">
+          <span className="score-label">{t('scoreTitle')}</span>{' '}
+          <span className="score-level" data-testid="score-level">
+            {t(`score_${score.level}`)}
+          </span>
+        </h2>
+        <p>
+          {t(`scoreReason_${score.level}`)} {next}
+        </p>
+        <p className="score-note">
+          {t('scoreNote')}
+          {partial && ` ${t('scorePartial')}`}
+        </p>
+      </div>
+      <ol className="score-ladder" aria-label={t('scoreLadder')}>
+        {SCORE_LEVELS.map((level, index) => (
+          <li key={level} className={`step step-${level}${index <= reached ? ' is-reached' : ''}`} aria-current={level === score.level ? 'true' : undefined}>
+            <span className="step-dot" aria-hidden="true" />
+            {t(`score_${level}`)}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** US-13 and US-16 to US-19: one issue type, explained simply, with who it affects, the fix, an example and where it is. */
+function IssueType({ rule }) {
+  const { t, count, lang } = useI18n();
+  const guide = guidanceFor(rule, lang);
+  return (
+    <li className="issue-type">
+      <details>
+        <summary>
+          <span className="issue-type-name" dir="ltr">
+            {rule.help}
+          </span>
+          <Impact impact={rule.impact} />
+          <span className="issue-type-meta">
+            {t('typeMeta', { elements: count(rule.elements, 'element'), pages: count(rule.pages, 'page') })}
+          </span>
+        </summary>
+        <div className="issue-type-body">
+          <div>
+            <h4>{t('ruleWhat')}</h4>
+            <p data-testid="rule-simple">{guide.simple}</p>
+          </div>
+          <div>
+            <h4>{t('ruleWho')}</h4>
+            <ul className="group-list" data-testid="rule-groups">
+              {guide.groups.map((group) => (
+                <li key={group}>{t(`group_${group}`)}</li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h4>{t('ruleFix')}</h4>
+            <p data-testid="rule-fix">{guide.fix}</p>
+          </div>
+          <div>
+            <h4>{t('ruleExample')}</h4>
+            {guide.example ? (
+              <div className="example" dir="ltr">
+                <p className="example-label">{t('exampleBefore')}</p>
+                <pre className="node-html example-bad">
+                  <code>{guide.example.bad}</code>
+                </pre>
+                <p className="example-label">{t('exampleAfter')}</p>
+                <pre className="node-html example-good">
+                  <code>{guide.example.good}</code>
+                </pre>
+              </div>
+            ) : (
+              <p>{t('exampleNone')}</p>
+            )}
+          </div>
+          <div className="issue-type-where">
+            <h4>{t('ruleWhere')}</h4>
+            <ul className="nodes">
+              {rule.occurrences.map((occurrence, index) => (
+                <li key={`${occurrence.url}-${occurrence.target}-${index}`}>
+                  <span className="occurrence-page">{displayPath(occurrence.url)}</span>{' '}
+                  <code className="node-target">{occurrence.target}</code>
+                  <pre className="node-html">
+                    <code>{occurrence.html}</code>
+                  </pre>
+                </li>
+              ))}
+            </ul>
+            {rule.elements > rule.occurrences.length && (
+              <p className="violation-more">{t('ruleMoreWhere', { shown: rule.occurrences.length, total: rule.elements })}</p>
+            )}
+            <a href={rule.helpUrl} target="_blank" rel="noopener noreferrer">
+              {t('howToFix')}
+              <span className="visually-hidden"> {t('newTab')}</span>
+            </a>
+          </div>
+        </div>
+      </details>
+    </li>
+  );
+}
+
+/** US-12 and US-15: every issue on the website in one place, grouped by the area of the agent that found it. */
+function IssueTypes({ byArea }) {
+  const { t, count } = useI18n();
+  return (
+    <section className="panel types" aria-labelledby="types-title">
+      <header className="panel-head">
+        <h2 id="types-title">{t('typesTitle')}</h2>
+        <p className="meta">{t('typesHint')}</p>
+      </header>
+      {byArea.length === 0 ? (
+        <p className="empty-line">{t('typesNone')}</p>
+      ) : (
+        byArea.map((group) => (
+          <section key={group.area} className="type-group" aria-labelledby={`area-${group.area}`}>
+            <h3 id={`area-${group.area}`}>
+              {t(`area_${group.area}`)} <span className="type-count">{count(group.elements, 'element')}</span>
+            </h3>
+            <ul className="issue-types">
+              {group.rules.map((rule) => (
+                <IssueType key={rule.id} rule={rule} />
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+    </section>
+  );
+}
+
 /** US-07, US-09 and US-10 at a glance: how many elements fail each check across the website. */
 function KeyChecks({ checks }) {
   const { t, count } = useI18n();
@@ -290,6 +452,19 @@ export function Report({ scan, headingRef, onNewScan, onScanAgain }) {
         </p>
       ))}
 
+      {summary.failedAreas.length > 0 && (
+        <p className="notice-warning" data-testid="failed-areas">
+          <strong>{t('failedAreasTitle')}</strong>{' '}
+          {t('failedAreasText', {
+            areas: summary.failedAreas
+              .map(({ area, pages }) => t('failedAreaItem', { area: t(`area_${area}`), pages: count(pages, 'page') }))
+              .join(lang === 'ar' ? '، ' : ', '),
+          })}
+        </p>
+      )}
+
+      <ScoreCard score={summary.score} partial={counts.failed > 0 || summary.failedAreas.length > 0} />
+
       <div className="grid overview">
         <section className="panel" aria-labelledby="issues-title">
           <header className="panel-head">
@@ -381,6 +556,8 @@ export function Report({ scan, headingRef, onNewScan, onScanAgain }) {
 
       <KeyChecks checks={summary.checks} />
 
+      <IssueTypes byArea={summary.byArea} />
+
       <section className="panel pages" aria-labelledby="pages-title">
         <header className="panel-head">
           <h2 id="pages-title">{t('byPage')}</h2>
@@ -424,6 +601,11 @@ export function Report({ scan, headingRef, onNewScan, onScanAgain }) {
                       <span className="visually-hidden"> {t('newTab')}</span>
                     </a>
                   </p>
+                  {page.failedAreas?.length > 0 && (
+                    <p className="notice-warning">
+                      {t('pageFailedAreas', { areas: page.failedAreas.map((area) => t(`area_${area}`)).join(lang === 'ar' ? '، ' : ', ') })}
+                    </p>
+                  )}
                   {page.violations.length === 0 ? (
                     <p>{t('pageClean')}</p>
                   ) : (

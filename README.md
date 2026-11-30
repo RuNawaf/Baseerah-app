@@ -6,7 +6,8 @@ on each page, and shows the results page by page.
 
 **SWE 444 Software Construction Laboratory, King Saud University. Team Inclusive Minds, Section 94390.**
 
-This repository contains the working software for **Sprint 1** (US-01 to US-06) and **Sprint 2** (US-07 to US-11).
+This repository contains the working software for **Sprint 1** (US-01 to US-06), **Sprint 2** (US-07 to US-11),
+**Sprint 3** (US-12, US-13, US-20 to US-22) and **Sprint 4** (US-14 to US-19).
 
 > **Scope change:** US-04 originally scanned a single webpage. It now scans the **entire website**: every page on the
 > submitted URL's origin that can be reached through links, within the configurable safety limits below.
@@ -115,7 +116,8 @@ server/
     services/               scanService (orchestration, status), scanStore (in-memory, TTL)
     crawler/                queue-based same-origin crawler with visited set and safety limits
     scanner/                shared Chromium + per-page loading and axe-core analysis;
-                            findings.js groups results into the key checks, suggestions.js builds suggestions
+                            agents.js runs one agent per issue type and combines their findings,
+                            findings.js reads contrast data, suggestions.js builds suggestions
     validation/             URL parsing/normalization, SSRF and reachability checks
     errors/                 error codes, AppError, JSON error handler
     middleware/             rate limiting
@@ -247,6 +249,32 @@ scanner reads what the page already says about each element: the link around an 
 icon class names. It never changes the page. When nothing describes an element, the report says so and asks the
 developer to write the text.
 
+## Agents, score and guidance (Sprints 3 and 4)
+
+**Specialized agents (US-20 to US-22).** axe-core runs once per page; `server/src/scanner/agents.js` then hands each
+rule to the agent of its area: images, contrast, labels, keyboard, headings, links, and a general agent for every
+other rule, so no issue is dropped. Each agent returns findings for its own area only. The findings are combined
+into one list, with a rule or an element reported twice shown once (US-21). If an agent fails, the page still gets
+the other agents' findings and lists the area under `failedAreas`; the report says which checks could not run
+(US-22).
+
+**Report (US-12 to US-19).**
+
+| Story | What the report shows |
+| --- | --- |
+| US-12 Display all issues | “All issues by type”: every issue on the website in one place, or a clear message when there are none |
+| US-13 Describe each issue | The description and every affected element with its page, selector and code |
+| US-14 Accessibility score | Bronze, Silver or Gold, why, and what it takes to reach the next level (also in the completion notice) |
+| US-15 Classify issues by type | Issues grouped by the area of the agent that found them |
+| US-16, US-17 Recommend a solution, explain it simply | A plain-language explanation and fix for each issue (`client/src/guidance.js`, English and Arabic) |
+| US-18 Provide a code example | A before/after code example for each covered rule, plus the element-specific suggestions from Sprint 2 |
+| US-19 Identify affected groups | The user groups each issue affects, such as blind screen reader users or people with low vision |
+
+The score is Baseerah's own rule, named after the WCAG 3.0 draft's levels: **Gold** with no issues, **Silver** with
+no critical or serious issues, **Bronze** with no critical issues, otherwise not rated yet (`scoreFor` in
+`client/src/reportData.js`). It is not an official W3C conformance claim. Rules without written guidance fall back to
+axe-core's own description and help link.
+
 ## Tests
 
 The tests do not depend on public websites. The fixture site in `server/test/fixtures/` has linked internal pages,
@@ -265,6 +293,8 @@ non-HTML files, `mailto:`/`tel:`/`javascript:` links, a form, and known accessib
 | US-07 to US-11 categories, contrast details, alternative-text and label suggestions | `server/test/unit/findings.test.js`, `server/test/unit/suggestions.test.js` |
 | US-07 to US-11 on real pages (decorative and labelled elements not reported, suggestions linked to each element) | `server/test/crawler/crawler.integration.test.js` (fixture page `checks.html`) |
 | US-07 to US-11 in the report (key checks, colours and ratio, suggestions, Arabic) | `client/test/report.test.jsx`, `e2e/tests/scan-flow.spec.js` |
+| US-20 to US-22 agents, combined findings, agent failure | `server/test/unit/agents.test.js`, `server/test/crawler/crawler.integration.test.js`, `server/test/api/scans.api.test.js` |
+| US-12 to US-19 score, issues by type, explanations, fixes, examples, affected groups, Arabic | `client/test/sprint34.test.jsx`, `client/test/App.test.jsx`, `e2e/tests/scan-flow.spec.js` |
 | NFR-06 Baseerah's own UI has no critical/serious axe issues | `e2e/tests/scan-flow.spec.js` (scan page, error state, report; desktop and mobile) |
 
 CI (`.github/workflows/ci.yml`) runs all suites and the production build on every pull request.
@@ -283,7 +313,8 @@ CI (`.github/workflows/ci.yml`) runs all suites and the production build on ever
 - Playwright does not expose the individual hops of a browser redirect. If a page redirects off the site, it is
   rejected after loading instead of before. For production, run the scanner with egress rules that block internal
   networks as a second layer.
-- axe-core checks WCAG 2.x rules. Mapping them to WCAG 3.0 and the Bronze/Silver/Gold score is planned for a later sprint.
+- axe-core checks WCAG 2.x rules. The Bronze/Silver/Gold score is Baseerah's own severity rule named after the WCAG 3.0
+  draft levels, not a WCAG 3.0 conformance result.
 - Automated checks find only part of all accessibility barriers; manual testing is still needed.
 - Suggestions are written in English and are based on what the page says about an element, so they cannot describe
   what an image actually shows. A developer should always review them.

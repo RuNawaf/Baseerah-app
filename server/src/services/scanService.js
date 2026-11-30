@@ -42,6 +42,8 @@ function publicPage(page, { withViolations }) {
     error: page.error ?? null,
     note: page.note ?? null,
     worstImpact: page.status === PAGE_STATUS.SUCCEEDED ? worstImpact(page.violations) : null,
+    // US-22: checks that could not run on this page, so the report can say which areas are missing.
+    failedAreas: page.status === PAGE_STATUS.SUCCEEDED ? (page.failedAreas ?? []) : [],
   };
   if (withViolations) view.violations = page.violations ?? [];
   return view;

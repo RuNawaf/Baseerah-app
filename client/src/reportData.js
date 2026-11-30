@@ -6,6 +6,28 @@ const IMPACT_RANK = { critical: 0, serious: 1, moderate: 2, minor: 3 };
 
 export const CHECKS = ['altText', 'contrast', 'label'];
 
+// The agents' areas (server/src/scanner/agents.js), in the order the report lists them (US-15).
+export const AREAS = ['altText', 'contrast', 'label', 'keyboard', 'headings', 'links', 'other'];
+
+export const SCORE_LEVELS = ['bronze', 'silver', 'gold'];
+
+const MAX_OCCURRENCES = 5;
+
+/**
+ * US-14. Baseerah's score, named after the WCAG 3.0 draft's Bronze, Silver and Gold levels and decided by the
+ * severity of the issues on the scanned pages (the team's rule; not an official W3C conformance claim):
+ *   Gold   – no issues            Silver – no critical or serious issues
+ *   Bronze – no critical issues   none   – at least one critical issue
+ * `next` says what stands between this level and the one above it.
+ */
+export function scoreFor(byImpact) {
+  const { critical, serious, moderate, minor } = byImpact;
+  if (critical + serious + moderate + minor === 0) return { level: 'gold', next: null };
+  if (critical === 0 && serious === 0) return { level: 'silver', next: { level: 'gold', issues: moderate + minor } };
+  if (critical === 0) return { level: 'bronze', next: { level: 'silver', issues: serious, impact: 'serious' } };
+  return { level: 'none', next: { level: 'bronze', issues: critical, impact: 'critical' } };
+}
+
 /**
  * The Sprint 2 checks across the scanned pages: affected elements, ready suggestions (elements shown with a
  * suggested text) and, for contrast, the lowest measured ratio.
@@ -52,13 +74,20 @@ export function summarizeReport(report) {
       const rule = rules.get(violation.id) ?? {
         id: violation.id,
         help: violation.help,
+        description: violation.description,
         impact,
         helpUrl: violation.helpUrl,
+        category: AREAS.includes(violation.category) ? violation.category : 'other',
         elements: 0,
         pages: 0,
+        occurrences: [],
       };
       rule.elements += violation.nodeCount;
       rule.pages += 1;
+      // US-13: where the issue is, so the developer can find it on the page.
+      for (const node of violation.nodes) {
+        if (rule.occurrences.length < MAX_OCCURRENCES) rule.occurrences.push({ url: page.url, target: node.target, html: node.html });
+      }
       rules.set(violation.id, rule);
     }
     return { ...page, counts };
@@ -75,6 +104,19 @@ export function summarizeReport(report) {
   );
 
   const issues = IMPACTS.reduce((sum, impact) => sum + byImpact[impact], 0);
+
+  // US-15: rules grouped by the area of the agent that found them, with the elements affected in each area.
+  const byArea = AREAS.map((area) => {
+    const areaRules = ruleList.filter((rule) => rule.category === area);
+    return { area, rules: areaRules, elements: areaRules.reduce((sum, rule) => sum + rule.elements, 0) };
+  }).filter((group) => group.rules.length > 0);
+
+  // US-22: areas an agent could not analyze, and on how many pages.
+  const failedAreaPages = new Map();
+  for (const page of scanned) {
+    for (const area of page.failedAreas ?? []) failedAreaPages.set(area, (failedAreaPages.get(area) ?? 0) + 1);
+  }
+  const failedAreas = AREAS.filter((area) => failedAreaPages.has(area)).map((area) => ({ area, pages: failedAreaPages.get(area) }));
   const pagesWithIssues = pages.filter((page) => page.issueCount > 0).length;
 
   console.assert(issues === report.totals.issues, 'severity split must sum to the issue total', issues, report.totals.issues);
@@ -100,5 +142,8 @@ export function summarizeReport(report) {
     // The one finding: the most severe rule, and how far it reaches.
     topRule: ruleList[0] ?? null,
     checks: summarizeChecks(scanned),
+    byArea,
+    failedAreas,
+    score: scoreFor(byImpact),
   };
 }

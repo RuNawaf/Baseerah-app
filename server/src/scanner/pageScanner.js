@@ -1,15 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import { AppError } from '../errors/AppError.js';
 import { USER_AGENT } from '../validation/network.js';
-import { categoryOf, needsContext, nodeDetails } from './findings.js';
+import { AGENTS, agentFor, runAgents, summarizeViolation } from './agents.js';
+import { needsContext } from './findings.js';
 
 const MAX_NODES_PER_RULE = 10;
 const SETTLE_TIMEOUT_MS = 3000;
-
-function truncate(text, max) {
-  if (!text) return '';
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
 
 /** Converts Playwright navigation errors into the public error codes. */
 export function mapNavigationError(err, timeoutMs) {
@@ -31,27 +27,9 @@ export function mapNavigationError(err, timeoutMs) {
   return new AppError('NAVIGATION_FAILED');
 }
 
+/** Every violation summarized by the agent that owns its rule (see agents.js). */
 export function summarizeViolations(violations, contexts = new Map()) {
-  return violations.map((violation) => ({
-    id: violation.id,
-    impact: violation.impact ?? 'unknown',
-    help: violation.help,
-    description: violation.description,
-    helpUrl: violation.helpUrl,
-    category: categoryOf(violation.id),
-    wcag: violation.tags.filter((tag) => /^wcag\d/.test(tag)),
-    nodeCount: violation.nodes.length,
-    nodes: violation.nodes.slice(0, MAX_NODES_PER_RULE).map((node) => {
-      const target = node.target.map(String).join(' ');
-      const html = truncate(node.html, 300);
-      return {
-        target,
-        html,
-        failureSummary: truncate(node.failureSummary, 500),
-        ...nodeDetails(violation.id, { ...node, html }, contexts.get(target)),
-      };
-    }),
-  }));
+  return violations.map((violation) => summarizeViolation(violation, agentFor(violation.id), contexts));
 }
 
 /** CSS selectors of the shown elements that need page context for a suggestion (not those inside iframes). */
@@ -168,7 +146,7 @@ async function installRequestGuard(context, guardHost) {
  * Resolves to { status: 'succeeded' | 'failed', ... } and never throws for page-level problems,
  * so one broken page cannot stop the website scan.
  */
-export async function scanPage({ browser, url, origin, timeoutMs, guardHost }) {
+export async function scanPage({ browser, url, origin, timeoutMs, guardHost, agents = AGENTS }) {
   const startedAt = Date.now();
   const result = {
     url,
@@ -177,6 +155,7 @@ export async function scanPage({ browser, url, origin, timeoutMs, guardHost }) {
     status: 'failed',
     issueCount: 0,
     violations: [],
+    failedAreas: [],
     links: [],
     error: null,
     durationMs: 0,
@@ -244,8 +223,12 @@ export async function scanPage({ browser, url, origin, timeoutMs, guardHost }) {
       throw new AppError('ANALYSIS_FAILED', { cause: err });
     }
 
-    const contexts = await collectElementContext(page, axeResults.violations);
-    result.violations = summarizeViolations(axeResults.violations, contexts);
+    const analysis = await runAgents(axeResults.violations, {
+      agents,
+      collectContext: (violations) => collectElementContext(page, violations),
+    });
+    result.violations = analysis.violations;
+    result.failedAreas = analysis.failedAreas;
     result.issueCount = result.violations.reduce((sum, violation) => sum + violation.nodeCount, 0);
     result.status = 'succeeded';
   })();
@@ -257,6 +240,7 @@ export async function scanPage({ browser, url, origin, timeoutMs, guardHost }) {
     result.status = 'failed';
     result.error = error.toJSON();
     result.violations = [];
+    result.failedAreas = [];
     result.issueCount = 0;
   } finally {
     clearTimeout(hardTimer);

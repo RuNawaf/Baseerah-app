@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { crawlWebsite } from '../../src/crawler/crawler.js';
 import { createBrowserManager } from '../../src/scanner/browser.js';
+import { AGENTS } from '../../src/scanner/agents.js';
 import { scanPage } from '../../src/scanner/pageScanner.js';
 import { startFixtureServers } from '../fixtures/serve.js';
 
@@ -160,6 +161,35 @@ describe('Sprint 2 checks on real pages (US-07 to US-11)', () => {
       '<label for="email">Email address</label>\n<input id="email" type="email" name="email">',
     );
     expect(nodesOf(contact, 'button-name')[0].suggestion.text).toBe('Open menu');
+  });
+});
+
+describe('specialized agents on a real page (US-20 to US-22)', () => {
+  it('labels every finding with the area of the agent that produced it', async () => {
+    const result = await scanner()(`${fixtures.siteOrigin}/checks.html`);
+    const areas = Object.fromEntries(result.violations.map((v) => [v.id, v.category]));
+    expect(areas).toMatchObject({ 'image-alt': 'altText', 'color-contrast': 'contrast', label: 'label', 'button-name': 'label', 'link-name': 'links' });
+    expect(result.failedAreas).toEqual([]);
+  });
+
+  it('keeps the other findings and names the area when one agent fails', async () => {
+    const agents = AGENTS.map((agent) =>
+      agent.area === 'altText'
+        ? {
+            ...agent,
+            details: () => {
+              throw new Error('images agent crashed');
+            },
+          }
+        : agent,
+    );
+    const result = await scanPage({ browser, url: `${fixtures.siteOrigin}/checks.html`, origin: fixtures.siteOrigin, timeoutMs: 8000, guardHost: allowAll, agents });
+    expect(result.status).toBe('succeeded');
+    expect(result.failedAreas).toEqual(['altText']);
+    const ids = result.violations.map((v) => v.id);
+    expect(ids).not.toContain('image-alt');
+    expect(ids).toEqual(expect.arrayContaining(['color-contrast', 'label', 'button-name']));
+    expect(result.issueCount).toBe(result.violations.reduce((sum, v) => sum + v.nodeCount, 0));
   });
 });
 

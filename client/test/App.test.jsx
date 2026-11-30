@@ -139,7 +139,7 @@ describe('US-04 / US-05: progress, completion and report', () => {
     await user.click(button);
 
     const notice = await screen.findByRole('region', { name: 'Scan complete' });
-    expect(notice).toHaveTextContent('2 pages checked and 4 accessibility issues found. 1 page could not be scanned.');
+    expect(notice).toHaveTextContent('2 pages checked and 4 accessibility issues found. 1 page could not be scanned. Score: Not rated yet.');
     expect(notice).toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent('Scan complete. 2 pages checked, 4 accessibility issues found.');
 
@@ -178,7 +178,11 @@ describe('US-04 / US-05: progress, completion and report', () => {
     await user.click(within(map).getByRole('button', { name: /\/about\.html: checked, 1 issue/ }));
     expect(screen.getByRole('heading', { name: 'Form elements must have labels' })).toBeVisible();
 
-    expect(screen.queryByText(/bronze|silver|gold/i)).not.toBeInTheDocument();
+    // US-14: the demo data has critical issues, so the website is not rated yet.
+    expect(screen.getByTestId('score-level')).toHaveTextContent('Not rated yet');
+    expect(screen.getByRole('region', { name: /Accessibility score/ })).toHaveTextContent(
+      'Fix the 3 issues rated critical to reach Bronze.',
+    );
 
     await user.click(screen.getByRole('button', { name: 'Scan another website' }));
     expect(screen.getByLabelText('Website URL')).toHaveValue('');

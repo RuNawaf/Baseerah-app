@@ -2069,6 +2069,203 @@ progress::-moz-progress-bar {
   font-size: var(--fs-meta);
 }
 
+/* score (US-14) */
+
+.score {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px 24px;
+  margin-bottom: var(--gap);
+}
+
+.score h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.score-label {
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  font-weight: 700;
+}
+
+.score-level {
+  color: var(--navy);
+  font-size: var(--fs-title);
+  font-weight: 800;
+}
+
+.score-text p {
+  margin-top: 4px;
+  max-width: 70ch;
+}
+
+.score-note {
+  color: var(--muted);
+  font-size: var(--fs-meta);
+}
+
+.score-ladder {
+  display: flex;
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-meta);
+  font-weight: 700;
+  color: var(--faint);
+}
+
+.score-ladder .step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.score-ladder .step.is-reached {
+  color: var(--text);
+}
+
+.step-dot {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+
+.step-bronze.is-reached .step-dot {
+  background: #9a5b2e;
+  border-color: #9a5b2e;
+}
+
+.step-silver.is-reached .step-dot {
+  background: #6e7681;
+  border-color: #6e7681;
+}
+
+.step-gold.is-reached .step-dot {
+  background: #b8860b;
+  border-color: #b8860b;
+}
+
+/* all issues by type (US-12, US-15 to US-19) */
+
+.types {
+  margin-top: var(--gap);
+}
+
+.type-group + .type-group {
+  margin-top: 20px;
+}
+
+.type-group h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.type-count {
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  font-weight: 400;
+}
+
+.issue-types {
+  margin-top: 8px;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.issue-type {
+  border-bottom: 1px solid var(--rule);
+}
+
+.issue-type summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 12px 4px;
+  cursor: pointer;
+}
+
+.issue-type-name {
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.issue-type-meta {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: var(--fs-meta);
+}
+
+.issue-type-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 32px;
+  padding: 4px 4px 20px;
+}
+
+.issue-type-body h4 {
+  margin-bottom: 4px;
+  color: var(--navy);
+  font-size: var(--fs-meta);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.issue-type-where {
+  grid-column: 1 / -1;
+}
+
+.group-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.group-list li {
+  padding: 2px 10px;
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  font-size: var(--fs-meta);
+}
+
+.example-label {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 700;
+}
+
+.example .node-html {
+  border-radius: 10px;
+}
+
+.example-good {
+  border-inline-start: 3px solid var(--positive);
+}
+
+.example-bad {
+  border-inline-start: 3px solid var(--fail);
+}
+
+.occurrence-page {
+  font-weight: 700;
+  font-size: var(--fs-meta);
+}
+
 /* ---------- tablet ---------- */
 
 @media (max-width: 68rem) {
@@ -2103,6 +2300,18 @@ progress::-moz-progress-bar {
 /* ---------- phone ---------- */
 
 @media (max-width: 40rem) {
+  .score {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .score-ladder {
+    grid-column: 1 / -1;
+  }
+
+  .issue-type-body {
+    grid-template-columns: 1fr;
+  }
+
   .check-list {
     grid-template-columns: 1fr;
   }

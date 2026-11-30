@@ -130,6 +130,11 @@ describe('full website scan through the API (US-04, US-05)', () => {
     // The home page has an image without alt text, which axe rates critical.
     expect(report.pages.find((p) => p.url === `${fixtures.siteOrigin}/`).worstImpact).toBe('critical');
     expect(report.pages.find((p) => p.url.includes('/deep/1.html')).worstImpact).toBeNull();
+    // Sprint 3: each finding names the agent area that produced it, and every page lists the areas that could not run.
+    const home = report.pages.find((p) => p.url === `${fixtures.siteOrigin}/`);
+    expect(home.violations.find((v) => v.id === 'image-alt').category).toBe('altText');
+    expect(report.pages.filter((p) => p.status === 'succeeded').every((p) => Array.isArray(p.failedAreas))).toBe(true);
+    expect(home.failedAreas).toEqual([]);
     expect(report).not.toHaveProperty('score');
   });
 

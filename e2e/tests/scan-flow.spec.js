@@ -62,6 +62,16 @@ test('scans the whole fixture website and opens the report @mobile', async ({ pa
   const aboutRow = rows.locator('details').filter({ has: page.locator('.page-path', { hasText: /^\/about\.html$/ }) });
   await aboutRow.locator('summary').click();
   await expect(aboutRow.getByTestId('suggestion-text')).toHaveText('Email address');
+
+  // Sprints 3 and 4: the score, every issue grouped by type, explained with a fix and example (US-12 to US-19).
+  await expect(page.getByTestId('score-level')).toHaveText('Not rated yet');
+  const types = page.getByRole('region', { name: 'All issues by type' });
+  await expect(types.getByRole('heading', { name: /Images/ })).toBeVisible();
+  const imageRule = types.locator('details').filter({ hasText: 'Images must have alternative text' });
+  await imageRule.locator('summary').click();
+  await expect(imageRule.getByTestId('rule-simple')).toContainText('A screen reader cannot tell what this image shows');
+  await expect(imageRule.getByTestId('rule-groups')).toContainText('Blind people using screen readers');
+  await expect(imageRule).toContainText('alt="Our team at the Riyadh office"');
   await page.screenshot({ path: `test-results/screens/report-${test.info().project.name}.png`, fullPage: true });
 
   // The report link survives a reload.
@@ -70,6 +80,7 @@ test('scans the whole fixture website and opens the report @mobile', async ({ pa
 
   // Check the report with the element details and suggestions open, too.
   await page.getByRole('region', { name: 'Page by page' }).locator('summary').first().click();
+  await page.getByRole('region', { name: 'All issues by type' }).locator('summary').first().click();
   await expectNoSeriousAxeIssues(page);
 });
 
