@@ -209,3 +209,31 @@ describe('AI suggestions in the report', () => {
     expect(row).toHaveTextContent('<img alt="" class="line">');
   });
 });
+
+describe('AI on or off', () => {
+  function renderWith(ai) {
+    const pages = [page('/', 'succeeded', { violations: [], failedAreas: [] })];
+    const scan = { ...scanState('completed', { pages, report: reportOf(pages) }), ai };
+    render(
+      <I18nContext.Provider value={makeI18n('en')}>
+        <Report scan={scan} headingRef={{ current: null }} onNewScan={() => {}} onScanAgain={() => {}} />
+      </I18nContext.Provider>,
+    );
+  }
+
+  it('says AI is off and how to turn it on when no key was set', () => {
+    renderWith({ imageDescriptions: false });
+    expect(screen.getByTestId('ai-note')).toHaveTextContent('AI image descriptions are off');
+    expect(screen.getByTestId('ai-note')).toHaveTextContent('add an Anthropic API key (ANTHROPIC_API_KEY) on the server');
+  });
+
+  it('says image suggestions come from AI when a key was set', () => {
+    renderWith({ imageDescriptions: true });
+    expect(screen.getByTestId('ai-note')).toHaveTextContent('Image suggestions are written by AI (Claude) from each image.');
+  });
+
+  it('treats an older scan without the flag as AI off', () => {
+    renderWith(undefined);
+    expect(screen.getByTestId('ai-note')).toHaveTextContent('AI image descriptions are off');
+  });
+});

@@ -135,6 +135,8 @@ describe('full website scan through the API (US-04, US-05)', () => {
     expect(home.violations.find((v) => v.id === 'image-alt').category).toBe('altText');
     expect(report.pages.filter((p) => p.status === 'succeeded').every((p) => Array.isArray(p.failedAreas))).toBe(true);
     expect(home.failedAreas).toEqual([]);
+    // No API key in tests: the report says AI descriptions were off for this scan.
+    expect(scan.ai).toEqual({ imageDescriptions: false });
     expect(report).not.toHaveProperty('score');
   });
 

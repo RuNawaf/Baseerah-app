@@ -1990,6 +1990,12 @@ progress::-moz-progress-bar {
   color: var(--positive);
 }
 
+.ai-note {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: var(--fs-meta);
+}
+
 /* details under one affected element */
 
 .node-extra {

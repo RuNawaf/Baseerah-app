@@ -66,6 +66,8 @@ export function toPublicScan(scan) {
     startedAt: scan.startedAt,
     finishedAt: scan.finishedAt,
     limits: scan.limits,
+    // Whether the images agent could use AI for this scan, so the report says what it is showing.
+    ai: { imageDescriptions: Boolean(scan.aiImageDescriptions) },
     progress,
     limitsReached: scan.limitsReached,
     error: scan.error,
@@ -218,6 +220,7 @@ export function createScanService({
         startedAt: null,
         finishedAt: null,
         limits: { ...config.scan },
+        aiImageDescriptions: Boolean(imageDescriber) && config.ai.maxImagesPerScan > 0,
         limitsReached: [],
         error: null,
         pages: [],
