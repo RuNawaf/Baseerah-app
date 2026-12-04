@@ -210,6 +210,29 @@ describe('AI suggestions in the report', () => {
   });
 });
 
+describe('AI link names in the report', () => {
+  it('shows the links agent’s AI name with its code', async () => {
+    const user = userEvent.setup();
+    const linkPage = page('/', 'succeeded', {
+      issueCount: 1,
+      worstImpact: 'serious',
+      failedAreas: [],
+      violations: [
+        violation('link-name', 'serious', 'links', ['a.ig'], {
+          nodes: [{ target: 'a.ig', html: '<a class="ig">', failureSummary: '', suggestion: { text: 'Instagram page', basis: 'aiElement', kind: 'name', code: '<a aria-label="Instagram page" class="ig">' } }],
+        }),
+      ],
+    });
+    renderReport([linkPage]);
+    const row = screen.getByText('/', { selector: '.page-path' }).closest('details');
+    await user.click(row.querySelector('summary'));
+    expect(row).toHaveTextContent('Suggested accessible name');
+    expect(row).toHaveTextContent('Instagram page');
+    expect(row).toHaveTextContent('Written by AI (Claude) from a screenshot of the element and the page around it.');
+    expect(row).toHaveTextContent('<a aria-label="Instagram page" class="ig">');
+  });
+});
+
 describe('AI on or off', () => {
   function renderWith(ai) {
     const pages = [page('/', 'succeeded', { violations: [], failedAreas: [] })];
@@ -222,28 +245,56 @@ describe('AI on or off', () => {
   }
 
   it('says AI is off and how to turn it on when no key was set', () => {
-    renderWith({ imageDescriptions: false });
-    expect(screen.getByTestId('ai-note')).toHaveTextContent('AI image descriptions are off');
+    renderWith({ enabled: false });
+    expect(screen.getByTestId('ai-note')).toHaveTextContent('AI is off, so suggestions come from clues on the page.');
     expect(screen.getByTestId('ai-note')).toHaveTextContent('paste an Anthropic API key under the scan box');
+    expect(screen.queryByTestId('ai-summary')).toBeNull();
   });
 
   it('says the person’s own key was used', () => {
-    renderWith({ imageDescriptions: true, source: 'user', problem: null });
+    renderWith({ enabled: true, source: 'user', problem: null });
     expect(screen.getByTestId('ai-note')).toHaveTextContent('using your API key');
   });
 
   it('says when the key was rejected and AI was not used', () => {
-    renderWith({ imageDescriptions: true, source: 'user', problem: 'key' });
+    renderWith({ enabled: true, source: 'user', problem: 'key' });
     expect(screen.getByTestId('ai-note')).toHaveTextContent('Your API key was rejected, so AI was not used.');
   });
 
   it('says image suggestions come from AI when a key was set', () => {
-    renderWith({ imageDescriptions: true });
-    expect(screen.getByTestId('ai-note')).toHaveTextContent('Image suggestions are written by AI (Claude) from each image.');
+    renderWith({ enabled: true });
+    expect(screen.getByTestId('ai-note')).toHaveTextContent('AI agents (Claude) wrote the suggestions for images, labels and links');
   });
 
   it('treats an older scan without the flag as AI off', () => {
     renderWith(undefined);
-    expect(screen.getByTestId('ai-note')).toHaveTextContent('AI image descriptions are off');
+    expect(screen.getByTestId('ai-note')).toHaveTextContent('AI is off');
+  });
+
+  const summary = {
+    en: { summary: 'Most images have no text for screen readers.', priorities: ['Add alt text to images.', 'Label the search field.'] },
+    ar: { summary: 'معظم الصور بلا نص لقارئ الشاشة.', priorities: ['أضف نصًا بديلًا للصور.'] },
+  };
+
+  it('shows the coordinator agent’s summary and what to fix first', () => {
+    renderWith({ enabled: true, source: 'server', problem: null, summary });
+    const panel = screen.getByTestId('ai-summary');
+    expect(within(panel).getByRole('heading', { name: 'Summary' })).toBeInTheDocument();
+    expect(panel).toHaveTextContent('Written by the AI coordinator agent (Claude)');
+    expect(panel).toHaveTextContent('Most images have no text for screen readers.');
+    expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Add alt text to images.', 'Label the search field.']);
+  });
+
+  it('shows the summary in Arabic when the page is in Arabic', () => {
+    const pages = [page('/', 'succeeded', { violations: [], failedAreas: [] })];
+    const scan = { ...scanState('completed', { pages, report: reportOf(pages) }), ai: { enabled: true, summary } };
+    render(
+      <I18nContext.Provider value={makeI18n('ar')}>
+        <Report scan={scan} headingRef={{ current: null }} onNewScan={() => {}} onScanAgain={() => {}} />
+      </I18nContext.Provider>,
+    );
+    const panel = screen.getByTestId('ai-summary');
+    expect(within(panel).getByRole('heading', { name: 'الملخص' })).toBeInTheDocument();
+    expect(panel).toHaveTextContent('معظم الصور بلا نص لقارئ الشاشة.');
   });
 });

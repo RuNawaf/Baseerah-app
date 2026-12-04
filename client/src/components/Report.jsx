@@ -335,6 +335,32 @@ function IssueTypes({ byArea }) {
   );
 }
 
+/** The coordinator agent's summary: what the AI found across every agent's findings, and what to fix first. */
+function AiSummary({ summary }) {
+  const { t, lang } = useI18n();
+  const text = summary?.[lang] ?? summary?.en;
+  if (!text?.summary) return null;
+  return (
+    <section className="panel ai-summary" aria-labelledby="ai-summary-title" data-testid="ai-summary">
+      <header className="panel-head">
+        <h2 id="ai-summary-title">{t('aiSummaryTitle')}</h2>
+        <p className="meta">{t('aiSummaryHint')}</p>
+      </header>
+      <p className="ai-summary-text">{text.summary}</p>
+      {text.priorities.length > 0 && (
+        <>
+          <h3 className="ai-summary-sub">{t('aiSummaryFirst')}</h3>
+          <ol className="ai-priorities">
+            {text.priorities.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** US-07, US-09 and US-10 at a glance: how many elements fail each check across the website. */
 function KeyChecks({ checks, ai }) {
   const { t, count } = useI18n();
@@ -368,7 +394,7 @@ function KeyChecks({ checks, ai }) {
         })}
       </ul>
       <p className="ai-note" data-testid="ai-note">
-        {ai?.problem === 'key' ? t('aiKeyRejected') : ai?.imageDescriptions ? t(ai.source === 'user' ? 'aiOnUser' : 'aiOn') : t('aiOff')}
+        {ai?.problem === 'key' ? t('aiKeyRejected') : ai?.enabled ? t(ai.source === 'user' ? 'aiOnUser' : 'aiOn') : t('aiOff')}
       </p>
     </section>
   );
@@ -558,6 +584,8 @@ export function Report({ scan, headingRef, onNewScan, onScanAgain }) {
           </dl>
         </section>
       </div>
+
+      <AiSummary summary={scan.ai?.summary} />
 
       <KeyChecks checks={summary.checks} ai={scan.ai} />
 

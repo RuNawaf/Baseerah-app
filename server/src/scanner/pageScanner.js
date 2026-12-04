@@ -2,7 +2,6 @@ import AxeBuilder from '@axe-core/playwright';
 import { AppError } from '../errors/AppError.js';
 import { USER_AGENT } from '../validation/network.js';
 import { AGENTS, agentFor, runAgents, summarizeViolation } from './agents.js';
-import { needsContext } from './findings.js';
 
 const MAX_NODES_PER_RULE = 10;
 const SETTLE_TIMEOUT_MS = 3000;
@@ -32,11 +31,10 @@ export function summarizeViolations(violations, contexts = new Map()) {
   return violations.map((violation) => summarizeViolation(violation, agentFor(violation.id), contexts));
 }
 
-/** CSS selectors of the shown elements that need page context for a suggestion (not those inside iframes). */
+/** CSS selectors of the shown elements an agent needs page context for (not those inside iframes). */
 function contextTargets(violations) {
   const targets = new Set();
   for (const violation of violations) {
-    if (!needsContext(violation.id)) continue;
     for (const node of violation.nodes.slice(0, MAX_NODES_PER_RULE)) {
       if (node.target.length === 1 && typeof node.target[0] === 'string') targets.add(node.target[0]);
     }
@@ -105,32 +103,46 @@ function readElementContext(selectors) {
 }
 
 /**
- * The AI step of the images agent: a screenshot of each image without alternative text (taken in the scanning
- * browser, so the AI service never fetches the website), described by `describeImage`. At most `limit` images
- * per page; an image that cannot be captured or described keeps its rule-based suggestion.
+ * A PNG of one element. For an image, the element alone. For a field, button or link, the element with some
+ * of the page around it, because the text next to it is often what names it. Taken in the scanning browser,
+ * so the AI service never fetches the website. null when the element cannot be captured (hidden, gone).
  */
-async function describeImagesOnPage(page, violations, contexts, describeImage, limit) {
-  const targets = [];
-  for (const violation of violations) {
-    for (const node of violation.nodes.slice(0, MAX_NODES_PER_RULE)) {
-      if (node.target.length !== 1 || typeof node.target[0] !== 'string') continue;
-      if (!targets.includes(node.target[0]) && targets.length < limit) targets.push(node.target[0]);
-    }
+async function captureElement(page, target, withSurroundings) {
+  const locator = page.locator(target).first();
+  try {
+    if (!withSurroundings) return await locator.screenshot({ type: 'png', timeout: 5000, animations: 'disabled' });
+    await locator.scrollIntoViewIfNeeded({ timeout: 5000 });
+    const box = await locator.boundingBox({ timeout: 5000 });
+    const viewport = page.viewportSize();
+    if (!box || !box.width || !box.height || !viewport) return null;
+    const x = Math.max(0, box.x - 160);
+    const y = Math.max(0, box.y - 60);
+    const width = Math.min(viewport.width - x, box.width + 320);
+    const height = Math.min(viewport.height - y, box.height + 120);
+    if (width < 1 || height < 1) return null;
+    return await page.screenshot({ type: 'png', clip: { x, y, width, height }, animations: 'disabled', timeout: 5000 });
+  } catch {
+    return null;
   }
+}
 
-  // Screenshots one at a time (they scroll the page), then the descriptions in parallel.
+/**
+ * The AI step of an agent: a screenshot of each of its elements (at most `limit` per agent and page), sent with
+ * the element's details to the agent's Claude role in `ai`. An element that cannot be captured or described
+ * keeps its rule-based suggestion. `capture` takes one screenshot at a time, since agents run in parallel and
+ * a screenshot can scroll the page.
+ */
+async function askAiOnPage({ agent, targets, contexts, ai, limit, capture }) {
+  const ask = ai[agent.ai];
+  if (!ask) return new Map();
   const shots = [];
-  for (const target of targets) {
-    const png = await page
-      .locator(target)
-      .first()
-      .screenshot({ type: 'png', timeout: 5000, animations: 'disabled' })
-      .catch(() => null);
-    if (png) shots.push({ target, png });
+  for (const { target, html } of targets.slice(0, limit)) {
+    const png = await capture(target, agent.ai !== 'image');
+    if (png) shots.push({ target, html, png });
   }
   const described = await Promise.all(
-    shots.map(({ target, png }) =>
-      describeImage({ png, context: contexts.get(target) })
+    shots.map(({ target, html, png }) =>
+      ask({ png, context: { ...contexts.get(target), html } })
         .then((text) => [target, text])
         .catch(() => [target, null]),
     ),
@@ -188,8 +200,8 @@ export async function scanPage({
   timeoutMs,
   guardHost,
   agents = AGENTS,
-  describeImage = null,
-  aiImagesPerPage = 3,
+  ai = null,
+  aiPerAgentPerPage = 3,
 }) {
   const startedAt = Date.now();
   const result = {
@@ -267,11 +279,16 @@ export async function scanPage({
       throw new AppError('ANALYSIS_FAILED', { cause: err });
     }
 
+    let shotQueue = Promise.resolve();
+    const capture = (target, withSurroundings) => {
+      shotQueue = shotQueue.then(() => captureElement(page, target, withSurroundings));
+      return shotQueue;
+    };
     const analysis = await runAgents(axeResults.violations, {
       agents,
       collectContext: (violations) => collectElementContext(page, violations),
-      describe: describeImage
-        ? (violations, contexts) => describeImagesOnPage(page, violations, contexts, describeImage, aiImagesPerPage)
+      askAi: ai
+        ? (agent, targets, contexts) => askAiOnPage({ agent, targets, contexts, ai, limit: aiPerAgentPerPage, capture })
         : null,
     });
     result.violations = analysis.violations;

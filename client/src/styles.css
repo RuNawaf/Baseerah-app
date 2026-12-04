@@ -2027,6 +2027,29 @@ progress::-moz-progress-bar {
   color: var(--positive);
 }
 
+.ai-summary-text {
+  max-width: 70ch;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+.ai-summary-sub {
+  margin-top: 16px;
+  font-size: var(--fs-meta);
+  text-transform: none;
+}
+
+.ai-priorities {
+  margin-top: 8px;
+  padding-inline-start: 1.4em;
+  max-width: 70ch;
+  line-height: 1.6;
+}
+
+.ai-priorities li + li {
+  margin-top: 4px;
+}
+
 .ai-note {
   margin-top: 12px;
   color: var(--muted);

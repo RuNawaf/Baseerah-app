@@ -258,21 +258,32 @@ into one list, with a rule or an element reported twice shown once (US-21). If a
 the other agents' findings and lists the area under `failedAreas`; the report says which checks could not run
 (US-22).
 
-**AI in the images agent.** When `ANTHROPIC_API_KEY` is set, the images agent takes a screenshot of each image
-without alternative text in the scanning browser and asks Claude (`AI_MODEL`, default `claude-opus-5-5`) to describe
-it in the page's language (`server/src/ai/imageDescriber.js`). The report marks these suggestions as written by AI
-and asks the developer to check them; an image Claude finds decorative gets `alt=""`. The website is never sent to
-the AI service, only the screenshot and the page title, language, link and caption. Without a key, or when a call
-fails or is declined, the rule-based suggestion stays and the scan continues. `AI_MAX_IMAGES_PER_PAGE` (3) and
-`AI_MAX_IMAGES_PER_SCAN` (20) cap the cost of one scan; `/api/health` shows whether AI descriptions are on. Tests
-never call the API.
+**AI agents (multi-agent).** When an Anthropic API key is available (the server's `ANTHROPIC_API_KEY`, or one a
+person pastes for a single scan), four of the agents use Claude (`AI_MODEL`, default `claude-opus-5-5`), each with
+its own role (`server/src/ai/claudeAgents.js`):
 
-**AI key from the person scanning.** Under the URL box, "Use AI to describe images (optional)" opens a field where
+| Agent | What Claude does | Without AI |
+| --- | --- | --- |
+| Images | Writes alt text from a screenshot of the image; `alt=""` for a decorative one | Caption, link, title, file name |
+| Labels | Names a field or button from a screenshot of it and what is around it | Nearby text, placeholder, type, icon |
+| Links | Names a link that has no text, from a screenshot and where it goes | Title, icon, link address |
+| Coordinator | Reads every agent's findings for the whole website and writes a summary and the first three things to fix, in English and Arabic (structured JSON) | No summary |
+
+The specialized agents run in parallel on each page; the coordinator runs once at the end, before the report is
+shown. Screenshots are taken in the scanning browser, so the AI service never fetches the website; it gets the
+screenshot, the element's HTML and the page title and language. The coordinator gets rule names and counts only,
+no page content. The report marks every AI suggestion and asks the developer to check it. When a call fails or is
+declined, that agent's rule-based result stays and the scan continues. `AI_MAX_PER_AGENT_PER_PAGE` (3) and
+`AI_MAX_CALLS_PER_SCAN` (30, plus the summary) cap the cost of one scan; `/api/health` shows whether AI is on.
+Tests never call the API.
+
+**AI key from the person scanning.** Under the URL box, "Use AI agents (optional)" opens a field where
 anyone can paste their own Anthropic API key (`POST /api/scans` with `{ "url", "aiKey" }`). It must start with
 `sk-ant-` (otherwise `400 INVALID_AI_KEY`), is used for that one scan only, wins over the server's key, and is never
 stored on the scan, returned by the API, logged, or saved in the browser. If Anthropic rejects it, the scan carries on
-without AI and the report says the key was rejected (`ai.problem: "key"`). `ai.source` in a scan is `user`,
-`server` or `null`.
+without AI and the report says the key was rejected. A scan's `ai` is `{ enabled, source, problem, summary }`:
+`source` is `user`, `server` or `null`; `problem` is `"key"` for a rejected key; `summary` is the coordinator's
+`{ en, ar }` summary or `null`.
 
 **Report (US-12 to US-19).**
 

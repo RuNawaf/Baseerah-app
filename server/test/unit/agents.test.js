@@ -70,7 +70,7 @@ describe('specialized agents (US-20)', () => {
         return new Map();
       },
     });
-    expect(asked.sort()).toEqual([['image-alt'], ['label']]);
+    expect(asked.sort()).toEqual([['image-alt'], ['label'], ['link-name']]);
   });
 });
 
@@ -122,7 +122,7 @@ describe('agent failure (US-22)', () => {
         throw new Error('page closed');
       },
     });
-    expect(failedAreas.sort()).toEqual(['altText', 'label']);
+    expect(failedAreas.sort()).toEqual(['altText', 'label', 'links']);
     expect(violations.map((v) => v.id)).toContain('color-contrast');
   });
 });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import dns from 'node:dns';
 import Anthropic from '@anthropic-ai/sdk';
-import { createImageDescriber } from '../ai/imageDescriber.js';
+import { createAiAgents } from '../ai/claudeAgents.js';
 import { AppError } from '../errors/AppError.js';
 import { crawlWebsite, PAGE_STATUS } from '../crawler/crawler.js';
 import { scanPage as defaultScanPage } from '../scanner/pageScanner.js';
@@ -67,35 +67,41 @@ export function toPublicScan(scan) {
     startedAt: scan.startedAt,
     finishedAt: scan.finishedAt,
     limits: scan.limits,
-    // Whether the images agent could use AI for this scan, so the report says what it is showing.
-    // source: whose key the AI used ('user' or 'server'); problem: 'key' when the API rejected the key.
+    // Whether the agents could use AI for this scan, so the report says what it is showing.
+    // source: whose key the AI used ('user' or 'server'); problem: 'key' when the API rejected the key;
+    // summary: the coordinator's summary in English and Arabic, or null.
     ai: {
-      imageDescriptions: Boolean(scan.aiImageDescriptions),
+      enabled: Boolean(scan.aiEnabled),
       source: scan.aiSource ?? null,
       problem: scan.aiProblem ?? null,
+      summary: finished ? (scan.aiSummary ?? null) : null,
     },
     progress,
     limitsReached: scan.limitsReached,
     error: scan.error,
     // Live page list for the progress view; a failed scan shows no page results at all.
     pages: scan.status === SCAN_STATUS.FAILED ? [] : pages.map((page) => publicPage(page, { withViolations: false })),
-    report:
-      finished && hasReport
-        ? {
-            url: scan.url,
-            startedAt: scan.startedAt,
-            finishedAt: scan.finishedAt,
-            totals: {
-              discoveredPages: progress.discovered,
-              succeededPages: progress.succeeded,
-              failedPages: progress.failed,
-              skippedPages: progress.skipped,
-              issues: pages.reduce((sum, page) => sum + (page.status === PAGE_STATUS.SUCCEEDED ? page.issueCount : 0), 0),
-            },
-            limitsReached: scan.limitsReached,
-            pages: pages.map((page) => publicPage(page, { withViolations: true })),
-          }
-        : null,
+    report: finished && hasReport ? buildReport(scan) : null,
+  };
+}
+
+/** The report: totals and every page with its findings, from all agents. */
+function buildReport(scan) {
+  const pages = scan.pages ?? [];
+  const progress = countPages(pages);
+  return {
+    url: scan.url,
+    startedAt: scan.startedAt,
+    finishedAt: scan.finishedAt,
+    totals: {
+      discoveredPages: progress.discovered,
+      succeededPages: progress.succeeded,
+      failedPages: progress.failed,
+      skippedPages: progress.skipped,
+      issues: pages.reduce((sum, page) => sum + (page.status === PAGE_STATUS.SUCCEEDED ? page.issueCount : 0), 0),
+    },
+    limitsReached: scan.limitsReached,
+    pages: pages.map((page) => publicPage(page, { withViolations: true })),
   };
 }
 
@@ -106,8 +112,8 @@ export function createScanService({
   scanPage = defaultScanPage,
   checkReachability = defaultCheckReachability,
   lookup = dns.lookup,
-  createDescriber = createImageDescriber,
-  imageDescriber = config.ai?.enabled ? createDescriber({ model: config.ai.model }) : null,
+  createAi = createAiAgents,
+  serverAi = config.ai?.enabled ? createAi({ model: config.ai.model }) : null,
 }) {
   const store = createScanStore({ ttlMs: config.scanTtlMs });
   let activeScans = 0;
@@ -123,36 +129,33 @@ export function createScanService({
     };
   }
 
-  async function runScan(scan, describer) {
+  async function runScan(scan, ai) {
     const log = logger.child({ scanId: scan.id });
     scan.status = SCAN_STATUS.RUNNING;
     scan.startedAt = new Date().toISOString();
     log.info({ origin: scan.origin, limits: scan.limits }, 'Scan started');
 
+    // A rejected key fails every call: stop using AI for this scan and tell the report.
+    const watch = (err) => {
+      if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+        scan.aiProblem = 'key';
+      }
+      log.warn({ status: err?.status }, 'AI call failed; keeping the rule-based result');
+      throw err;
+    };
+
     try {
       const browser = await browserManager.getBrowser();
       const guardHost = makeGuard();
 
-      // At most AI_MAX_IMAGES_PER_SCAN images are sent to the AI per scan, to keep the cost of one scan small.
-      let aiImagesLeft = describer ? config.ai.maxImagesPerScan : 0;
-      const describeImage =
-        aiImagesLeft > 0
-          ? async (input) => {
-              if (aiImagesLeft <= 0) return null;
-              aiImagesLeft -= 1;
-              try {
-                return await describer(input);
-              } catch (err) {
-                // A rejected key will fail every call: stop using AI for this scan and tell the report.
-                if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-                  scan.aiProblem = 'key';
-                  aiImagesLeft = 0;
-                }
-                log.warn({ status: err?.status }, 'AI image description failed; keeping the rule-based suggestion');
-                throw err;
-              }
-            }
-          : null;
+      // At most AI_MAX_CALLS_PER_SCAN elements go to the AI per scan, shared by the agents, to keep the cost small.
+      let aiCallsLeft = ai ? config.ai.maxCallsPerScan : 0;
+      const budgeted = (ask) => async (input) => {
+        if (aiCallsLeft <= 0 || scan.aiProblem) return null;
+        aiCallsLeft -= 1;
+        return ask(input).catch(watch);
+      };
+      const pageAi = aiCallsLeft > 0 ? { image: budgeted(ai.image), label: budgeted(ai.label), link: budgeted(ai.link) } : null;
 
       const result = await crawlWebsite({
         startUrl: scan.startUrl,
@@ -166,8 +169,8 @@ export function createScanService({
             origin: scan.origin,
             timeoutMs: scan.limits.pageTimeoutMs,
             guardHost,
-            describeImage,
-            aiImagesPerPage: config.ai?.maxImagesPerPage ?? 3,
+            ai: pageAi,
+            aiPerAgentPerPage: config.ai?.maxPerAgentPerPage ?? 3,
           }),
         onChange: (pages) => {
           scan.pages = pages;
@@ -183,6 +186,17 @@ export function createScanService({
         scan.error = result.startPage.error ?? new AppError('SCAN_FAILED').toJSON();
       } else {
         const anyFailed = result.pages.some((page) => page.status === PAGE_STATUS.FAILED);
+        // The coordinator agent reads every agent's findings and writes the summary before the report is shown.
+        if (ai?.summarize && !scan.aiProblem) {
+          scan.aiSummary = await ai.summarize(buildReport(scan)).catch((err) => {
+            try {
+              watch(err);
+            } catch {
+              // the report works without a summary
+            }
+            return null;
+          });
+        }
         scan.status = anyFailed ? SCAN_STATUS.COMPLETED_WITH_ERRORS : SCAN_STATUS.COMPLETED;
       }
     } catch (err) {
@@ -207,7 +221,7 @@ export function createScanService({
       const userKey = typeof aiKey === 'string' ? aiKey.trim() : '';
       if (userKey && !/^sk-ant-[A-Za-z0-9_-]{20,300}$/.test(userKey)) throw new AppError('INVALID_AI_KEY');
       // The person's own key wins over the server's. It lives only in this closure, never on the scan record.
-      const describer = userKey ? createDescriber({ apiKey: userKey, model: config.ai.model }) : imageDescriber;
+      const ai = userKey ? createAi({ apiKey: userKey, model: config.ai.model }) : serverAi;
 
       if (activeScans >= config.maxActiveScans) throw new AppError('SCANNER_BUSY');
       activeScans += 1;
@@ -236,9 +250,10 @@ export function createScanService({
         startedAt: null,
         finishedAt: null,
         limits: { ...config.scan },
-        aiImageDescriptions: Boolean(describer) && config.ai.maxImagesPerScan > 0,
-        aiSource: userKey ? 'user' : imageDescriber ? 'server' : null,
+        aiEnabled: Boolean(ai),
+        aiSource: userKey ? 'user' : serverAi ? 'server' : null,
         aiProblem: null,
+        aiSummary: null,
         limitsReached: [],
         error: null,
         pages: [],
@@ -246,7 +261,7 @@ export function createScanService({
       store.add(scan);
 
       // Respond with the scan ID first; the crawl runs in the background and polling sees live progress.
-      queueMicrotask(() => runScan(scan, describer));
+      queueMicrotask(() => runScan(scan, ai));
 
       return toPublicScan(scan);
     },

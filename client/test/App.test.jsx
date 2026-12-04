@@ -43,7 +43,7 @@ describe('optional AI key', () => {
 
   it('is a hidden, optional password field under the URL box', async () => {
     const { user } = setup();
-    const summary = screen.getByText('Use AI to describe images (optional)');
+    const summary = screen.getByText('Use AI agents (optional)');
     await user.click(summary);
     const key = screen.getByLabelText('Anthropic API key');
     expect(key).toHaveAttribute('type', 'password');
@@ -54,7 +54,7 @@ describe('optional AI key', () => {
   it('sends the key with the scan only when filled in, and never stores it', async () => {
     const fetchMock = mockApi({ post: [202, scanState('queued')], polls: [scanState('running')] });
     const { user, input } = setup();
-    await user.click(screen.getByText('Use AI to describe images (optional)'));
+    await user.click(screen.getByText('Use AI agents (optional)'));
     await user.type(screen.getByLabelText('Anthropic API key'), KEY);
     await user.type(input, 'bakery.example{Enter}');
     expect(fetchMock).toHaveBeenCalledWith(
@@ -71,7 +71,7 @@ describe('optional AI key', () => {
       post: [400, { error: { code: 'INVALID_AI_KEY', message: 'This does not look like an Anthropic API key (it starts with sk-ant-). Leave the field empty to scan without AI.' } }],
     });
     const { user, input } = setup();
-    await user.click(screen.getByText('Use AI to describe images (optional)'));
+    await user.click(screen.getByText('Use AI agents (optional)'));
     await user.type(screen.getByLabelText('Anthropic API key'), 'sk-ant-nope');
     await user.type(input, 'bakery.example{Enter}');
     expect(await screen.findByRole('alert')).toHaveTextContent('This does not look like an Anthropic API key');

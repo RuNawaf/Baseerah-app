@@ -263,9 +263,10 @@ function idFor(context) {
  * US-11. Suggests an accessible label for a form field, or an accessible name for a button.
  * Fields get a visible <label>; icon-only buttons get aria-label, because they have no visible text.
  */
-export function suggestLabel(context = {}) {
+export function suggestLabel(context = {}, given = null) {
   const button = isButton(context);
-  const { text, basis } = button ? buttonLabel(context) : fieldLabel(context);
+  // `given` is a name the AI labels agent wrote; without it the rules find one.
+  const { text, basis } = given ?? (button ? buttonLabel(context) : fieldLabel(context));
   const value = text || (button ? 'Describe what the button does' : 'Describe what to enter');
   let code = null;
 
@@ -287,4 +288,29 @@ export function suggestLabel(context = {}) {
   }
 
   return { text: text || null, basis, kind: button ? 'name' : 'label', code };
+}
+
+/**
+ * A name for a link that has none a screen reader can read (an icon or an image without alt text).
+ * The link gets aria-label; `given` is a name the AI links agent wrote.
+ */
+export function suggestLinkName(context = {}, given = null) {
+  let found = given;
+  if (!found && clean(context.title)) found = { text: clean(context.title), basis: 'title' };
+  if (!found && clean(context.svgTitle)) found = { text: clean(context.svgTitle), basis: 'icon' };
+  if (!found) {
+    const icon = matchWords(ICON_WORDS, splitWords(`${context.iconHint ?? ''} ${context.className ?? ''}`.toLowerCase()));
+    if (icon) found = { text: icon, basis: 'icon' };
+  }
+  if (!found && context.linkHref && !/^(javascript|#)/i.test(context.linkHref)) {
+    const words = pathWords(context.linkHref);
+    if (words.length) found = { text: sentenceCase(words), basis: 'link' };
+  }
+  const text = found?.text || null;
+  return {
+    text,
+    basis: found?.basis ?? 'none',
+    kind: 'name',
+    code: context.html ? withAttribute(context.html, 'aria-label', text || 'Say where the link goes') : null,
+  };
 }

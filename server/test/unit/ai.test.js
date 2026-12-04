@@ -52,6 +52,10 @@ describe('AI alternative text (images agent)', () => {
   });
 });
 
+// Page context for every shown element, as the page scanner would read it.
+const collectContext = async (violations) =>
+  new Map(violations.flatMap((v) => v.nodes.map((node) => [node.target[0], { tag: node.html.match(/^<(\w+)/)?.[1], pageTitle: 'Bakery' }])));
+
 describe('the images agent with AI', () => {
   const violations = [
     {
@@ -71,7 +75,7 @@ describe('the images agent with AI', () => {
 
   it('replaces the rule-based suggestion with the AI description, and keeps it where the AI gave none', async () => {
     const describe = vi.fn(async () => new Map([['img.a', 'Bakery logo'], ['img.b', ''], ['img.c', null]]));
-    const { violations: [images], failedAreas } = await runAgents(violations, { describe });
+    const { violations: [images], failedAreas } = await runAgents(violations, { askAi: describe, collectContext });
     expect(failedAreas).toEqual([]);
     expect(images.nodes[0].suggestion).toEqual({ text: 'Bakery logo', basis: 'ai', attribute: 'alt', code: '<img alt="Bakery logo" class="a" src="logo.png">' });
     expect(images.nodes[1].suggestion).toMatchObject({ text: null, basis: 'aiDecorative', code: '<img alt="" class="b" src="line.png">' });
@@ -83,15 +87,15 @@ describe('the images agent with AI', () => {
     const describe = vi.fn(async () => {
       throw new Error('API down');
     });
-    const { violations: [images], failedAreas } = await runAgents(violations, { describe });
+    const { violations: [images], failedAreas } = await runAgents(violations, { askAi: describe, collectContext });
     expect(failedAreas).toEqual([]);
     expect(images.nodes).toHaveLength(3);
     expect(images.nodes.every((node) => node.suggestion && !node.suggestion.basis.startsWith('ai'))).toBe(true);
   });
 
-  it('only runs for the images agent', async () => {
+  it('does not run for agents without an AI role', async () => {
     const describe = vi.fn(async () => new Map());
-    await runAgents([{ ...violations[0], id: 'color-contrast' }], { describe });
+    await runAgents([{ ...violations[0], id: 'color-contrast' }], { askAi: describe, collectContext });
     expect(describe).not.toHaveBeenCalled();
   });
 
@@ -107,8 +111,8 @@ describe('AI configuration', () => {
     expect(loadConfig({ NODE_ENV: 'production', ANTHROPIC_API_KEY: 'k' }).ai).toMatchObject({
       enabled: true,
       model: 'claude-opus-5-5',
-      maxImagesPerPage: 3,
-      maxImagesPerScan: 20,
+      maxPerAgentPerPage: 3,
+      maxCallsPerScan: 30,
     });
     expect(loadConfig({ NODE_ENV: 'production', ANTHROPIC_API_KEY: 'k', AI_DESCRIPTIONS: 'false' }).ai.enabled).toBe(false);
     expect(loadConfig({ NODE_ENV: 'test', ANTHROPIC_API_KEY: 'k' }).ai.enabled).toBe(false);

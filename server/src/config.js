@@ -36,8 +36,9 @@ export function loadConfig(env = process.env) {
 
     chromiumExecutable: env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
 
-    // The images agent asks Claude to describe images without alternative text when an API key is set.
-    // The key itself is read by the Anthropic SDK from ANTHROPIC_API_KEY and never stored here.
+    // With an API key, the images, labels and links agents ask Claude about their elements, and the coordinator
+    // writes the report summary (see ai/claudeAgents.js). The key itself is read by the Anthropic SDK from
+    // ANTHROPIC_API_KEY and never stored here. A person can also give their own key for one scan.
     // Off in tests unless AI_DESCRIPTIONS=true, so test runs never call the API.
     ai: {
       enabled:
@@ -45,8 +46,9 @@ export function loadConfig(env = process.env) {
         env.AI_DESCRIPTIONS !== 'false' &&
         (nodeEnv !== 'test' || env.AI_DESCRIPTIONS === 'true'),
       model: env.AI_MODEL || 'claude-opus-5-5',
-      maxImagesPerPage: intFromEnv(env, 'AI_MAX_IMAGES_PER_PAGE', 3, { max: 10 }),
-      maxImagesPerScan: intFromEnv(env, 'AI_MAX_IMAGES_PER_SCAN', 20, { max: 200 }),
+      // Cost caps: elements each agent sends to Claude per page, and element calls per scan (the summary is one more).
+      maxPerAgentPerPage: intFromEnv(env, 'AI_MAX_PER_AGENT_PER_PAGE', 3, { max: 10 }),
+      maxCallsPerScan: intFromEnv(env, 'AI_MAX_CALLS_PER_SCAN', 30, { max: 300 }),
     },
 
     // SSRF protection can only be relaxed outside production, for local fixture sites in tests.

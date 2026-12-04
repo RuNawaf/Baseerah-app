@@ -1,17 +1,20 @@
 import { contrastDetails } from './findings.js';
-import { suggestAltText, suggestLabel, withAttribute } from './suggestions.js';
+import { suggestAltText, suggestLabel, suggestLinkName, withAttribute } from './suggestions.js';
 
 // US-20: one specialized agent per issue type. axe-core runs once per page; each agent then takes the rules
 // of its own area, adds what only it knows (measured colours, suggestions) and returns findings for that area only.
 // The last agent has no rule list: it keeps every other rule, so the report never drops an issue (US-12).
+// Agents with `ai` can also ask Claude (see ai/claudeAgents.js): `ai` names the Claude role, and `aiSuggestion`
+// turns Claude's text into the suggestion shown in the report. Without AI they keep their rule-based suggestion.
 export const AGENTS = [
   {
     area: 'altText',
     rules: ['image-alt', 'input-image-alt', 'area-alt', 'role-img-alt', 'svg-img-alt', 'object-alt'],
     needsContext: true,
     // With an API key, Claude describes the image itself (see ai/imageDescriber.js); the rules are the fallback.
-    ai: true,
+    ai: 'image',
     details: (node, context) => ({ suggestion: suggestAltText({ ...context, html: node.html }) }),
+    aiSuggestion: (node, text) => altTextFromAi(node, text),
   },
   {
     area: 'contrast',
@@ -26,6 +29,8 @@ export const AGENTS = [
     rules: ['label', 'button-name', 'input-button-name', 'select-name', 'aria-input-field-name', 'aria-toggle-field-name'],
     needsContext: true,
     details: (node, context) => ({ suggestion: suggestLabel({ ...context, html: node.html }) }),
+    ai: 'label',
+    aiSuggestion: (node, text, context) => (text ? suggestLabel({ ...context, html: node.html }, { text, basis: 'aiElement' }) : null),
   },
   {
     area: 'keyboard',
@@ -38,6 +43,12 @@ export const AGENTS = [
   {
     area: 'links',
     rules: ['link-name', 'link-in-text-block', 'identical-links-same-purpose'],
+    needsContext: true,
+    // Only links without a name get a suggestion; the other link rules are about colour or wording.
+    details: (node, context, ruleId) =>
+      ruleId === 'link-name' && context ? { suggestion: suggestLinkName({ ...context, html: node.html }) } : {},
+    ai: 'link',
+    aiSuggestion: (node, text, context) => (text ? suggestLinkName({ ...context, html: node.html }, { text, basis: 'aiElement' }) : null),
   },
   { area: 'other', rules: null },
 ];
@@ -75,7 +86,7 @@ export function summarizeViolation(violation, agent, contexts = new Map()) {
         target,
         html,
         failureSummary: truncate(node.failureSummary, 500),
-        ...(agent?.details ? agent.details({ ...node, html }, contexts.get(target)) : {}),
+        ...(agent?.details ? agent.details({ ...node, html }, contexts.get(target), violation.id) : {}),
       };
     }),
   };
@@ -106,30 +117,45 @@ export function combineFindings(lists) {
   );
 }
 
-/** Replaces rule-based suggestions with the AI's description where it gave one ('' = decorative image). */
-export function applyDescriptions(findings, described) {
+function altTextFromAi(node, text) {
+  const attribute = node.suggestion.attribute ?? 'alt';
+  return { text: text || null, basis: text ? 'ai' : 'aiDecorative', attribute, code: withAttribute(node.html, attribute, text) };
+}
+
+/**
+ * Replaces rule-based suggestions with what the AI wrote, where it wrote something. For images '' means decorative.
+ * `toSuggestion(node, text, context)` builds the new suggestion (the images agent's by default).
+ */
+export function applyDescriptions(findings, described, { toSuggestion = altTextFromAi, contexts = new Map() } = {}) {
   for (const finding of findings) {
     for (const node of finding.nodes) {
       const text = described.get(node.target);
       if (text === undefined || text === null || !node.suggestion) continue;
-      const attribute = node.suggestion.attribute ?? 'alt';
-      node.suggestion = {
-        text: text || null,
-        basis: text ? 'ai' : 'aiDecorative',
-        attribute,
-        code: withAttribute(node.html, attribute, text),
-      };
+      node.suggestion = toSuggestion(node, text, contexts.get(node.target)) ?? node.suggestion;
     }
   }
   return findings;
 }
 
-async function runAgent(agent, violations, collectContext, describe) {
+/** The shown elements of an agent's findings that have a suggestion and page context, for the AI to look at. */
+function aiTargets(findings, contexts) {
+  const targets = new Map();
+  for (const finding of findings) {
+    for (const node of finding.nodes) {
+      if (node.suggestion && contexts.has(node.target) && !targets.has(node.target)) targets.set(node.target, node.html);
+    }
+  }
+  return [...targets].map(([target, html]) => ({ target, html }));
+}
+
+async function runAgent(agent, violations, collectContext, askAi) {
   const contexts = agent.needsContext && violations.length ? await collectContext(violations) : new Map();
   const findings = violations.map((violation) => summarizeViolation(violation, agent, contexts));
-  if (agent.ai && describe && findings.length) {
+  const targets = agent.ai && askAi ? aiTargets(findings, contexts) : [];
+  if (targets.length) {
     try {
-      applyDescriptions(findings, await describe(violations, contexts));
+      const described = await askAi(agent, targets, contexts);
+      applyDescriptions(findings, described, { toSuggestion: agent.aiSuggestion, contexts });
     } catch {
       // The AI is optional: on any failure the rule-based suggestions stay.
     }
@@ -138,12 +164,13 @@ async function runAgent(agent, violations, collectContext, describe) {
 }
 
 /**
- * US-20 and US-22. Runs every agent on its own rules. An agent that fails does not stop the others:
+ * US-20 and US-22. Runs every agent on its own rules. `askAi(agent, targets, contexts)` → Map(target → text), with targets [{ target, html }],
+ * lets the agents that can use AI ask Claude about their elements. An agent that fails does not stop the others:
  * the report keeps their findings and lists the area that could not be analyzed.
  */
-export async function runAgents(violations, { agents = AGENTS, collectContext = async () => new Map(), describe = null } = {}) {
+export async function runAgents(violations, { agents = AGENTS, collectContext = async () => new Map(), askAi = null } = {}) {
   const owned = agents.map((agent) => violations.filter((violation) => agentFor(violation.id, agents) === agent));
-  const settled = await Promise.allSettled(agents.map((agent, i) => runAgent(agent, owned[i], collectContext, describe)));
+  const settled = await Promise.allSettled(agents.map((agent, i) => runAgent(agent, owned[i], collectContext, askAi)));
 
   const findings = [];
   const failedAreas = [];

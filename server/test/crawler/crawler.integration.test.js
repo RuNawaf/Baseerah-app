@@ -193,12 +193,22 @@ describe('specialized agents on a real page (US-20 to US-22)', () => {
   });
 });
 
-describe('AI image descriptions on a real page', () => {
-  it('sends a real screenshot of each image without alternative text, with the page details', async () => {
-    const calls = [];
-    const describeImage = async ({ png, context }) => {
-      calls.push({ png, context });
-      return context.caption ? 'A round sourdough loaf' : 'Arrow pointing to the About page';
+describe('AI agents on a real page', () => {
+  it('sends a real screenshot of each element to its agent’s AI role, with the page details', async () => {
+    const calls = { image: [], label: [], link: [] };
+    const ai = {
+      image: async ({ png, context }) => {
+        calls.image.push({ png, context });
+        return context.caption ? 'A round sourdough loaf' : 'Arrow pointing to the About page';
+      },
+      label: async ({ png, context }) => {
+        calls.label.push({ png, context });
+        return `AI ${context.tag}`;
+      },
+      link: async ({ png, context }) => {
+        calls.link.push({ png, context });
+        return 'About the bakery';
+      },
     };
     const result = await scanPage({
       browser,
@@ -206,35 +216,54 @@ describe('AI image descriptions on a real page', () => {
       origin: fixtures.siteOrigin,
       timeoutMs: 8000,
       guardHost: allowAll,
-      describeImage,
+      ai,
+      aiPerAgentPerPage: 10,
     });
-    expect(calls).toHaveLength(2);
-    for (const { png, context } of calls) {
+    expect(calls.image).toHaveLength(2);
+    expect(calls.label.length).toBeGreaterThanOrEqual(3);
+    expect(calls.link).toHaveLength(1);
+    for (const { png, context } of [...calls.image, ...calls.label, ...calls.link]) {
       expect(png.subarray(0, 4).toString('hex')).toBe('89504e47');
       expect(context).toMatchObject({ pageTitle: 'Checks – Fixture Bakery', pageLang: 'en' });
+      expect(context.html).toMatch(/^</);
     }
-    const images = result.violations.find((v) => v.id === 'image-alt');
-    expect(images.nodes.map((node) => [node.suggestion.text, node.suggestion.basis])).toEqual([
+    expect(calls.link[0].context.linkHref).toBe('/about.html');
+    const byId = Object.fromEntries(result.violations.map((v) => [v.id, v]));
+    expect(byId['image-alt'].nodes.map((node) => [node.suggestion.text, node.suggestion.basis])).toEqual([
       ['Arrow pointing to the About page', 'ai'],
       ['A round sourdough loaf', 'ai'],
     ]);
+    expect(byId['button-name'].nodes[0].suggestion).toMatchObject({ text: 'AI button', basis: 'aiElement' });
+    expect(byId['link-name'].nodes[0].suggestion).toMatchObject({ text: 'About the bakery', basis: 'aiElement' });
+    expect(byId['link-name'].nodes[0].suggestion.code).toContain('aria-label="About the bakery"');
   });
 
-  it('describes at most the configured number of images per page', async () => {
-    let calls = 0;
+  it('keeps rule-based link names without AI', async () => {
+    const result = await scanPage({ browser, url: `${fixtures.siteOrigin}/checks.html`, origin: fixtures.siteOrigin, timeoutMs: 8000, guardHost: allowAll });
+    expect(result.violations.find((v) => v.id === 'link-name').nodes[0].suggestion).toMatchObject({ text: 'About', basis: 'link' });
+  });
+
+  it('sends at most the configured number of elements per agent and page', async () => {
+    const calls = { image: 0, label: 0 };
     await scanPage({
       browser,
       url: `${fixtures.siteOrigin}/checks.html`,
       origin: fixtures.siteOrigin,
       timeoutMs: 8000,
       guardHost: allowAll,
-      describeImage: async () => {
-        calls += 1;
-        return 'x';
+      ai: {
+        image: async () => {
+          calls.image += 1;
+          return 'x';
+        },
+        label: async () => {
+          calls.label += 1;
+          return 'x';
+        },
       },
-      aiImagesPerPage: 1,
+      aiPerAgentPerPage: 1,
     });
-    expect(calls).toBe(1);
+    expect(calls).toEqual({ image: 1, label: 1 });
   });
 });
 
