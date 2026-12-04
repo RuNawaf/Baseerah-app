@@ -1,5 +1,5 @@
 import { contrastDetails } from './findings.js';
-import { suggestAltText, suggestLabel } from './suggestions.js';
+import { suggestAltText, suggestLabel, withAttribute } from './suggestions.js';
 
 // US-20: one specialized agent per issue type. axe-core runs once per page; each agent then takes the rules
 // of its own area, adds what only it knows (measured colours, suggestions) and returns findings for that area only.
@@ -9,6 +9,8 @@ export const AGENTS = [
     area: 'altText',
     rules: ['image-alt', 'input-image-alt', 'area-alt', 'role-img-alt', 'svg-img-alt', 'object-alt'],
     needsContext: true,
+    // With an API key, Claude describes the image itself (see ai/imageDescriber.js); the rules are the fallback.
+    ai: true,
     details: (node, context) => ({ suggestion: suggestAltText({ ...context, html: node.html }) }),
   },
   {
@@ -104,18 +106,44 @@ export function combineFindings(lists) {
   );
 }
 
-async function runAgent(agent, violations, collectContext) {
+/** Replaces rule-based suggestions with the AI's description where it gave one ('' = decorative image). */
+export function applyDescriptions(findings, described) {
+  for (const finding of findings) {
+    for (const node of finding.nodes) {
+      const text = described.get(node.target);
+      if (text === undefined || text === null || !node.suggestion) continue;
+      const attribute = node.suggestion.attribute ?? 'alt';
+      node.suggestion = {
+        text: text || null,
+        basis: text ? 'ai' : 'aiDecorative',
+        attribute,
+        code: withAttribute(node.html, attribute, text),
+      };
+    }
+  }
+  return findings;
+}
+
+async function runAgent(agent, violations, collectContext, describe) {
   const contexts = agent.needsContext && violations.length ? await collectContext(violations) : new Map();
-  return violations.map((violation) => summarizeViolation(violation, agent, contexts));
+  const findings = violations.map((violation) => summarizeViolation(violation, agent, contexts));
+  if (agent.ai && describe && findings.length) {
+    try {
+      applyDescriptions(findings, await describe(violations, contexts));
+    } catch {
+      // The AI is optional: on any failure the rule-based suggestions stay.
+    }
+  }
+  return findings;
 }
 
 /**
  * US-20 and US-22. Runs every agent on its own rules. An agent that fails does not stop the others:
  * the report keeps their findings and lists the area that could not be analyzed.
  */
-export async function runAgents(violations, { agents = AGENTS, collectContext = async () => new Map() } = {}) {
+export async function runAgents(violations, { agents = AGENTS, collectContext = async () => new Map(), describe = null } = {}) {
   const owned = agents.map((agent) => violations.filter((violation) => agentFor(violation.id, agents) === agent));
-  const settled = await Promise.allSettled(agents.map((agent, i) => runAgent(agent, owned[i], collectContext)));
+  const settled = await Promise.allSettled(agents.map((agent, i) => runAgent(agent, owned[i], collectContext, describe)));
 
   const findings = [];
   const failedAreas = [];

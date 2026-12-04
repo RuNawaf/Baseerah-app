@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import dns from 'node:dns';
+import { createImageDescriber } from '../ai/imageDescriber.js';
 import { AppError } from '../errors/AppError.js';
 import { crawlWebsite, PAGE_STATUS } from '../crawler/crawler.js';
 import { scanPage as defaultScanPage } from '../scanner/pageScanner.js';
@@ -97,6 +98,7 @@ export function createScanService({
   scanPage = defaultScanPage,
   checkReachability = defaultCheckReachability,
   lookup = dns.lookup,
+  imageDescriber = config.ai?.enabled ? createImageDescriber({ model: config.ai.model }) : null,
 }) {
   const store = createScanStore({ ttlMs: config.scanTtlMs });
   let activeScans = 0;
@@ -122,13 +124,37 @@ export function createScanService({
       const browser = await browserManager.getBrowser();
       const guardHost = makeGuard();
 
+      // At most AI_MAX_IMAGES_PER_SCAN images are sent to the AI per scan, to keep the cost of one scan small.
+      let aiImagesLeft = imageDescriber ? config.ai.maxImagesPerScan : 0;
+      const describeImage =
+        aiImagesLeft > 0
+          ? async (input) => {
+              if (aiImagesLeft <= 0) return null;
+              aiImagesLeft -= 1;
+              try {
+                return await imageDescriber(input);
+              } catch (err) {
+                log.warn({ err: err.message }, 'AI image description failed; keeping the rule-based suggestion');
+                throw err;
+              }
+            }
+          : null;
+
       const result = await crawlWebsite({
         startUrl: scan.startUrl,
         origin: scan.origin,
         limits: scan.limits,
         logger: log,
         scanPage: (url) =>
-          scanPage({ browser, url, origin: scan.origin, timeoutMs: scan.limits.pageTimeoutMs, guardHost }),
+          scanPage({
+            browser,
+            url,
+            origin: scan.origin,
+            timeoutMs: scan.limits.pageTimeoutMs,
+            guardHost,
+            describeImage,
+            aiImagesPerPage: config.ai?.maxImagesPerPage ?? 3,
+          }),
         onChange: (pages) => {
           scan.pages = pages;
         },

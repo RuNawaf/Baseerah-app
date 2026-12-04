@@ -118,7 +118,9 @@ function Suggestion({ suggestion, category }) {
           </bdi>
         )}
       </p>
-      <p className="suggestion-basis">{suggestion.text ? t(`basis_${suggestion.basis}`) : t('suggestNoText')}</p>
+      <p className="suggestion-basis">
+        {suggestion.text || suggestion.basis === 'aiDecorative' ? t(`basis_${suggestion.basis}`) : t('suggestNoText')}
+      </p>
       {suggestion.code && (
         <>
           <p className="suggestion-code-label">{t('suggestCode')}</p>

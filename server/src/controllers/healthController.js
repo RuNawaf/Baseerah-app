@@ -6,6 +6,7 @@ export function createHealthController(config) {
       service: 'baseerah-api',
       time: new Date().toISOString(),
       limits: { ...config.scan },
+      ai: { imageDescriptions: config.ai?.enabled ?? false, model: config.ai?.enabled ? config.ai.model : null },
     });
   };
 }

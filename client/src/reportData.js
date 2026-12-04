@@ -40,7 +40,7 @@ function summarizeChecks(pages) {
       if (!check) continue;
       check.elements += violation.nodeCount;
       for (const node of violation.nodes) {
-        if (node.suggestion?.text) check.suggestions += 1;
+        if (node.suggestion?.text || node.suggestion?.basis === 'aiDecorative') check.suggestions += 1;
         const ratio = node.contrast?.ratio;
         if (typeof ratio === 'number' && (check.lowestRatio === null || ratio < check.lowestRatio)) check.lowestRatio = ratio;
       }

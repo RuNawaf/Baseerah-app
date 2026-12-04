@@ -228,6 +228,8 @@ const STRINGS = {
     basis_fieldName: 'Based on the field name.',
     basis_icon: 'Based on the icon.',
     basis_buttonType: 'Based on the button type.',
+    basis_ai: 'Written by AI (Claude) from the image itself. Check that it is accurate before you use it.',
+    basis_aiDecorative: 'AI (Claude) found this image decorative, so it suggests an empty alt text.',
 
     scoreTitle: 'Accessibility score',
     score_gold: 'Gold',
@@ -476,6 +478,8 @@ const STRINGS = {
     basis_fieldName: 'بناءً على اسم الحقل.',
     basis_icon: 'بناءً على الأيقونة.',
     basis_buttonType: 'بناءً على نوع الزر.',
+    basis_ai: 'كتبه الذكاء الاصطناعي (Claude) من الصورة نفسها. تأكد من دقته قبل استخدامه.',
+    basis_aiDecorative: 'رأى الذكاء الاصطناعي (Claude) أن الصورة للزينة، فيقترح نصًا بديلًا فارغًا.',
 
     scoreTitle: 'تقييم الإتاحة',
     score_gold: 'ذهبي',

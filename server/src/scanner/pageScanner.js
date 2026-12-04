@@ -98,9 +98,44 @@ function readElementContext(selectors) {
       iconHint: icons.slice(0, 500),
       nearbyText,
       pageTitle: document.title,
+      pageLang: document.documentElement.lang || '',
     };
   }
   return context;
+}
+
+/**
+ * The AI step of the images agent: a screenshot of each image without alternative text (taken in the scanning
+ * browser, so the AI service never fetches the website), described by `describeImage`. At most `limit` images
+ * per page; an image that cannot be captured or described keeps its rule-based suggestion.
+ */
+async function describeImagesOnPage(page, violations, contexts, describeImage, limit) {
+  const targets = [];
+  for (const violation of violations) {
+    for (const node of violation.nodes.slice(0, MAX_NODES_PER_RULE)) {
+      if (node.target.length !== 1 || typeof node.target[0] !== 'string') continue;
+      if (!targets.includes(node.target[0]) && targets.length < limit) targets.push(node.target[0]);
+    }
+  }
+
+  // Screenshots one at a time (they scroll the page), then the descriptions in parallel.
+  const shots = [];
+  for (const target of targets) {
+    const png = await page
+      .locator(target)
+      .first()
+      .screenshot({ type: 'png', timeout: 5000, animations: 'disabled' })
+      .catch(() => null);
+    if (png) shots.push({ target, png });
+  }
+  const described = await Promise.all(
+    shots.map(({ target, png }) =>
+      describeImage({ png, context: contexts.get(target) })
+        .then((text) => [target, text])
+        .catch(() => [target, null]),
+    ),
+  );
+  return new Map(described);
 }
 
 async function collectElementContext(page, violations) {
@@ -146,7 +181,16 @@ async function installRequestGuard(context, guardHost) {
  * Resolves to { status: 'succeeded' | 'failed', ... } and never throws for page-level problems,
  * so one broken page cannot stop the website scan.
  */
-export async function scanPage({ browser, url, origin, timeoutMs, guardHost, agents = AGENTS }) {
+export async function scanPage({
+  browser,
+  url,
+  origin,
+  timeoutMs,
+  guardHost,
+  agents = AGENTS,
+  describeImage = null,
+  aiImagesPerPage = 3,
+}) {
   const startedAt = Date.now();
   const result = {
     url,
@@ -226,6 +270,9 @@ export async function scanPage({ browser, url, origin, timeoutMs, guardHost, age
     const analysis = await runAgents(axeResults.violations, {
       agents,
       collectContext: (violations) => collectElementContext(page, violations),
+      describe: describeImage
+        ? (violations, contexts) => describeImagesOnPage(page, violations, contexts, describeImage, aiImagesPerPage)
+        : null,
     });
     result.violations = analysis.violations;
     result.failedAreas = analysis.failedAreas;

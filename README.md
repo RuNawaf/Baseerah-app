@@ -258,6 +258,15 @@ into one list, with a rule or an element reported twice shown once (US-21). If a
 the other agents' findings and lists the area under `failedAreas`; the report says which checks could not run
 (US-22).
 
+**AI in the images agent.** When `ANTHROPIC_API_KEY` is set, the images agent takes a screenshot of each image
+without alternative text in the scanning browser and asks Claude (`AI_MODEL`, default `claude-opus-5-5`) to describe
+it in the page's language (`server/src/ai/imageDescriber.js`). The report marks these suggestions as written by AI
+and asks the developer to check them; an image Claude finds decorative gets `alt=""`. The website is never sent to
+the AI service, only the screenshot and the page title, language, link and caption. Without a key, or when a call
+fails or is declined, the rule-based suggestion stays and the scan continues. `AI_MAX_IMAGES_PER_PAGE` (3) and
+`AI_MAX_IMAGES_PER_SCAN` (20) cap the cost of one scan; `/api/health` shows whether AI descriptions are on. Tests
+never call the API.
+
 **Report (US-12 to US-19).**
 
 | Story | What the report shows |
@@ -316,5 +325,5 @@ CI (`.github/workflows/ci.yml`) runs all suites and the production build on ever
 - axe-core checks WCAG 2.x rules. The Bronze/Silver/Gold score is Baseerah's own severity rule named after the WCAG 3.0
   draft levels, not a WCAG 3.0 conformance result.
 - Automated checks find only part of all accessibility barriers; manual testing is still needed.
-- Suggestions are written in English and are based on what the page says about an element, so they cannot describe
-  what an image actually shows. A developer should always review them.
+- Rule-based suggestions are written in English and are based on what the page says about an element, so they
+  cannot describe what an image shows; AI descriptions can, but may be wrong. A developer should always review them.

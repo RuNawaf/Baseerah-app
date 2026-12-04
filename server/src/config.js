@@ -36,6 +36,19 @@ export function loadConfig(env = process.env) {
 
     chromiumExecutable: env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
 
+    // The images agent asks Claude to describe images without alternative text when an API key is set.
+    // The key itself is read by the Anthropic SDK from ANTHROPIC_API_KEY and never stored here.
+    // Off in tests unless AI_DESCRIPTIONS=true, so test runs never call the API.
+    ai: {
+      enabled:
+        Boolean(env.ANTHROPIC_API_KEY) &&
+        env.AI_DESCRIPTIONS !== 'false' &&
+        (nodeEnv !== 'test' || env.AI_DESCRIPTIONS === 'true'),
+      model: env.AI_MODEL || 'claude-opus-5-5',
+      maxImagesPerPage: intFromEnv(env, 'AI_MAX_IMAGES_PER_PAGE', 3, { max: 10 }),
+      maxImagesPerScan: intFromEnv(env, 'AI_MAX_IMAGES_PER_SCAN', 20, { max: 200 }),
+    },
+
     // SSRF protection can only be relaxed outside production, for local fixture sites in tests.
     allowPrivateTargets: !isProduction && env.ALLOW_PRIVATE_NETWORK_TARGETS === 'true',
   };

@@ -193,6 +193,51 @@ describe('specialized agents on a real page (US-20 to US-22)', () => {
   });
 });
 
+describe('AI image descriptions on a real page', () => {
+  it('sends a real screenshot of each image without alternative text, with the page details', async () => {
+    const calls = [];
+    const describeImage = async ({ png, context }) => {
+      calls.push({ png, context });
+      return context.caption ? 'A round sourdough loaf' : 'Arrow pointing to the About page';
+    };
+    const result = await scanPage({
+      browser,
+      url: `${fixtures.siteOrigin}/checks.html`,
+      origin: fixtures.siteOrigin,
+      timeoutMs: 8000,
+      guardHost: allowAll,
+      describeImage,
+    });
+    expect(calls).toHaveLength(2);
+    for (const { png, context } of calls) {
+      expect(png.subarray(0, 4).toString('hex')).toBe('89504e47');
+      expect(context).toMatchObject({ pageTitle: 'Checks – Fixture Bakery', pageLang: 'en' });
+    }
+    const images = result.violations.find((v) => v.id === 'image-alt');
+    expect(images.nodes.map((node) => [node.suggestion.text, node.suggestion.basis])).toEqual([
+      ['Arrow pointing to the About page', 'ai'],
+      ['A round sourdough loaf', 'ai'],
+    ]);
+  });
+
+  it('describes at most the configured number of images per page', async () => {
+    let calls = 0;
+    await scanPage({
+      browser,
+      url: `${fixtures.siteOrigin}/checks.html`,
+      origin: fixtures.siteOrigin,
+      timeoutMs: 8000,
+      guardHost: allowAll,
+      describeImage: async () => {
+        calls += 1;
+        return 'x';
+      },
+      aiImagesPerPage: 1,
+    });
+    expect(calls).toBe(1);
+  });
+});
+
 describe('single page failures (US-06 AC-2)', () => {
   it('times out a page that never responds', async () => {
     const result = await scanner(1500)(`${fixtures.siteOrigin}/slow.html`);

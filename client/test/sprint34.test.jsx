@@ -181,3 +181,31 @@ describe('US-22: checks that could not run', () => {
     expect(screen.queryByTestId('failed-areas')).not.toBeInTheDocument();
   });
 });
+
+describe('AI suggestions in the report', () => {
+  const aiPage = page('/', 'succeeded', {
+    issueCount: 2,
+    worstImpact: 'critical',
+    failedAreas: [],
+    violations: [
+      violation('image-alt', 'critical', 'altText', ['img.team', 'img.line'], {
+        nodes: [
+          { target: 'img.team', html: '<img class="team">', failureSummary: '', suggestion: { text: 'Team of five in the Riyadh office', basis: 'ai', attribute: 'alt', code: '<img alt="Team of five in the Riyadh office" class="team">' } },
+          { target: 'img.line', html: '<img class="line">', failureSummary: '', suggestion: { text: null, basis: 'aiDecorative', attribute: 'alt', code: '<img alt="" class="line">' } },
+        ],
+      }),
+    ],
+  });
+
+  it('says the text was written by AI and must be checked, and counts both as ready', async () => {
+    const user = userEvent.setup();
+    renderReport([aiPage]);
+    expect(within(screen.getByRole('region', { name: 'Key checks' })).getByText('2 suggestions ready')).toBeInTheDocument();
+    const row = screen.getByText('/', { selector: '.page-path' }).closest('details');
+    await user.click(row.querySelector('summary'));
+    expect(row).toHaveTextContent('Team of five in the Riyadh office');
+    expect(row).toHaveTextContent('Written by AI (Claude) from the image itself. Check that it is accurate before you use it.');
+    expect(row).toHaveTextContent('AI (Claude) found this image decorative, so it suggests an empty alt text.');
+    expect(row).toHaveTextContent('<img alt="" class="line">');
+  });
+});
