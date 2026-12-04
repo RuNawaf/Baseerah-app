@@ -224,7 +224,17 @@ describe('AI on or off', () => {
   it('says AI is off and how to turn it on when no key was set', () => {
     renderWith({ imageDescriptions: false });
     expect(screen.getByTestId('ai-note')).toHaveTextContent('AI image descriptions are off');
-    expect(screen.getByTestId('ai-note')).toHaveTextContent('add an Anthropic API key (ANTHROPIC_API_KEY) on the server');
+    expect(screen.getByTestId('ai-note')).toHaveTextContent('paste an Anthropic API key under the scan box');
+  });
+
+  it('says the person’s own key was used', () => {
+    renderWith({ imageDescriptions: true, source: 'user', problem: null });
+    expect(screen.getByTestId('ai-note')).toHaveTextContent('using your API key');
+  });
+
+  it('says when the key was rejected and AI was not used', () => {
+    renderWith({ imageDescriptions: true, source: 'user', problem: 'key' });
+    expect(screen.getByTestId('ai-note')).toHaveTextContent('Your API key was rejected, so AI was not used.');
   });
 
   it('says image suggestions come from AI when a key was set', () => {

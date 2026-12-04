@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import dns from 'node:dns';
+import Anthropic from '@anthropic-ai/sdk';
 import { createImageDescriber } from '../ai/imageDescriber.js';
 import { AppError } from '../errors/AppError.js';
 import { crawlWebsite, PAGE_STATUS } from '../crawler/crawler.js';
@@ -67,7 +68,12 @@ export function toPublicScan(scan) {
     finishedAt: scan.finishedAt,
     limits: scan.limits,
     // Whether the images agent could use AI for this scan, so the report says what it is showing.
-    ai: { imageDescriptions: Boolean(scan.aiImageDescriptions) },
+    // source: whose key the AI used ('user' or 'server'); problem: 'key' when the API rejected the key.
+    ai: {
+      imageDescriptions: Boolean(scan.aiImageDescriptions),
+      source: scan.aiSource ?? null,
+      problem: scan.aiProblem ?? null,
+    },
     progress,
     limitsReached: scan.limitsReached,
     error: scan.error,
@@ -100,7 +106,8 @@ export function createScanService({
   scanPage = defaultScanPage,
   checkReachability = defaultCheckReachability,
   lookup = dns.lookup,
-  imageDescriber = config.ai?.enabled ? createImageDescriber({ model: config.ai.model }) : null,
+  createDescriber = createImageDescriber,
+  imageDescriber = config.ai?.enabled ? createDescriber({ model: config.ai.model }) : null,
 }) {
   const store = createScanStore({ ttlMs: config.scanTtlMs });
   let activeScans = 0;
@@ -116,7 +123,7 @@ export function createScanService({
     };
   }
 
-  async function runScan(scan) {
+  async function runScan(scan, describer) {
     const log = logger.child({ scanId: scan.id });
     scan.status = SCAN_STATUS.RUNNING;
     scan.startedAt = new Date().toISOString();
@@ -127,16 +134,21 @@ export function createScanService({
       const guardHost = makeGuard();
 
       // At most AI_MAX_IMAGES_PER_SCAN images are sent to the AI per scan, to keep the cost of one scan small.
-      let aiImagesLeft = imageDescriber ? config.ai.maxImagesPerScan : 0;
+      let aiImagesLeft = describer ? config.ai.maxImagesPerScan : 0;
       const describeImage =
         aiImagesLeft > 0
           ? async (input) => {
               if (aiImagesLeft <= 0) return null;
               aiImagesLeft -= 1;
               try {
-                return await imageDescriber(input);
+                return await describer(input);
               } catch (err) {
-                log.warn({ err: err.message }, 'AI image description failed; keeping the rule-based suggestion');
+                // A rejected key will fail every call: stop using AI for this scan and tell the report.
+                if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+                  scan.aiProblem = 'key';
+                  aiImagesLeft = 0;
+                }
+                log.warn({ status: err?.status }, 'AI image description failed; keeping the rule-based suggestion');
                 throw err;
               }
             }
@@ -190,8 +202,12 @@ export function createScanService({
      * Validates the URL (format, SSRF, reachability) and starts the crawl in the background.
      * Validation errors are thrown so the API can answer immediately; nothing is stored for them.
      */
-    async startScan(rawUrl) {
+    async startScan(rawUrl, { aiKey } = {}) {
       const url = parseScanUrl(rawUrl);
+      const userKey = typeof aiKey === 'string' ? aiKey.trim() : '';
+      if (userKey && !/^sk-ant-[A-Za-z0-9_-]{20,300}$/.test(userKey)) throw new AppError('INVALID_AI_KEY');
+      // The person's own key wins over the server's. It lives only in this closure, never on the scan record.
+      const describer = userKey ? createDescriber({ apiKey: userKey, model: config.ai.model }) : imageDescriber;
 
       if (activeScans >= config.maxActiveScans) throw new AppError('SCANNER_BUSY');
       activeScans += 1;
@@ -220,7 +236,9 @@ export function createScanService({
         startedAt: null,
         finishedAt: null,
         limits: { ...config.scan },
-        aiImageDescriptions: Boolean(imageDescriber) && config.ai.maxImagesPerScan > 0,
+        aiImageDescriptions: Boolean(describer) && config.ai.maxImagesPerScan > 0,
+        aiSource: userKey ? 'user' : imageDescriber ? 'server' : null,
+        aiProblem: null,
         limitsReached: [],
         error: null,
         pages: [],
@@ -228,7 +246,7 @@ export function createScanService({
       store.add(scan);
 
       // Respond with the scan ID first; the crawl runs in the background and polling sees live progress.
-      queueMicrotask(() => runScan(scan));
+      queueMicrotask(() => runScan(scan, describer));
 
       return toPublicScan(scan);
     },

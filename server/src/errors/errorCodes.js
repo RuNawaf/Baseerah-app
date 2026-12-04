@@ -74,6 +74,10 @@ export const ERROR_CODES = {
     status: 429,
     message: 'Too many scans were started from your network. Wait a minute and try again.',
   },
+  INVALID_AI_KEY: {
+    status: 400,
+    message: 'This does not look like an Anthropic API key (it starts with sk-ant-). Leave the field empty to scan without AI.',
+  },
   INVALID_REQUEST: {
     status: 400,
     message: 'The request body must be JSON with a "url" field.',

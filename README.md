@@ -267,6 +267,13 @@ fails or is declined, the rule-based suggestion stays and the scan continues. `A
 `AI_MAX_IMAGES_PER_SCAN` (20) cap the cost of one scan; `/api/health` shows whether AI descriptions are on. Tests
 never call the API.
 
+**AI key from the person scanning.** Under the URL box, "Use AI to describe images (optional)" opens a field where
+anyone can paste their own Anthropic API key (`POST /api/scans` with `{ "url", "aiKey" }`). It must start with
+`sk-ant-` (otherwise `400 INVALID_AI_KEY`), is used for that one scan only, wins over the server's key, and is never
+stored on the scan, returned by the API, logged, or saved in the browser. If Anthropic rejects it, the scan carries on
+without AI and the report says the key was rejected (`ai.problem: "key"`). `ai.source` in a scan is `user`,
+`server` or `null`.
+
 **Report (US-12 to US-19).**
 
 | Story | What the report shows |

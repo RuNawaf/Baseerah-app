@@ -336,7 +336,7 @@ function IssueTypes({ byArea }) {
 }
 
 /** US-07, US-09 and US-10 at a glance: how many elements fail each check across the website. */
-function KeyChecks({ checks, aiOn }) {
+function KeyChecks({ checks, ai }) {
   const { t, count } = useI18n();
   return (
     <section className="panel checks" aria-labelledby="checks-title">
@@ -368,7 +368,7 @@ function KeyChecks({ checks, aiOn }) {
         })}
       </ul>
       <p className="ai-note" data-testid="ai-note">
-        {aiOn ? t('aiOn') : t('aiOff')}
+        {ai?.problem === 'key' ? t('aiKeyRejected') : ai?.imageDescriptions ? t(ai.source === 'user' ? 'aiOnUser' : 'aiOn') : t('aiOff')}
       </p>
     </section>
   );
@@ -559,7 +559,7 @@ export function Report({ scan, headingRef, onNewScan, onScanAgain }) {
         </section>
       </div>
 
-      <KeyChecks checks={summary.checks} aiOn={Boolean(scan.ai?.imageDescriptions)} />
+      <KeyChecks checks={summary.checks} ai={scan.ai} />
 
       <IssueTypes byArea={summary.byArea} />
 

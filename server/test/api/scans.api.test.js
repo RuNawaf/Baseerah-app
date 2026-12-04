@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
@@ -136,7 +137,7 @@ describe('full website scan through the API (US-04, US-05)', () => {
     expect(report.pages.filter((p) => p.status === 'succeeded').every((p) => Array.isArray(p.failedAreas))).toBe(true);
     expect(home.failedAreas).toEqual([]);
     // No API key in tests: the report says AI descriptions were off for this scan.
-    expect(scan.ai).toEqual({ imageDescriptions: false });
+    expect(scan.ai).toEqual({ imageDescriptions: false, source: null, problem: null });
     expect(report).not.toHaveProperty('score');
   });
 
@@ -186,6 +187,61 @@ describe('full website scan through the API (US-04, US-05)', () => {
     expect(second.status).toBe(503);
     expect(second.body.error.code).toBe('SCANNER_BUSY');
     await waitForScan(api, first.body.scanId);
+  });
+});
+
+describe('optional AI key from the person scanning', () => {
+  const KEY = `sk-ant-api03-${'a'.repeat(40)}`;
+
+  it.each([
+    [{ url: 'https://example.com', aiKey: 'not-a-key-SECRET123' }, 'INVALID_AI_KEY'],
+    [{ url: 'https://example.com', aiKey: 'sk-ant-SECRET456' }, 'INVALID_AI_KEY'],
+    [{ url: 'https://example.com', aiKey: 42 }, 'INVALID_REQUEST'],
+  ])('%j -> 400 %s', async (body, code) => {
+    const res = await buildApp().post('/api/scans').send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe(code);
+    expect(JSON.stringify(res.body)).not.toContain('SECRET');
+  });
+
+  it('uses the key for this scan only and never returns it', async () => {
+    const keys = [];
+    const api = buildApp({
+      createDescriber: ({ apiKey }) => {
+        keys.push(apiKey);
+        return async () => 'A smiling team photo';
+      },
+    });
+    const start = await api.post('/api/scans').send({ url: `${fixtures.siteOrigin}/`, aiKey: `  ${KEY} ` });
+    expect(start.status).toBe(202);
+    expect(keys).toEqual([KEY]);
+    const scan = await waitForScan(api, start.body.scanId);
+    expect(scan.ai).toEqual({ imageDescriptions: true, source: 'user', problem: null });
+    expect(JSON.stringify(start.body)).not.toContain(KEY);
+    expect(JSON.stringify(scan)).not.toContain(KEY);
+    const home = scan.report.pages.find((p) => p.url === `${fixtures.siteOrigin}/`);
+    expect(JSON.stringify(home.violations.find((v) => v.id === 'image-alt'))).toContain('A smiling team photo');
+
+    // The next scan without a key does not reuse it.
+    const plain = await api.post('/api/scans').send({ url: `${fixtures.siteOrigin}/` });
+    expect(plain.body.ai).toEqual({ imageDescriptions: false, source: null, problem: null });
+    expect(keys).toHaveLength(1);
+  });
+
+  it('reports a rejected key and falls back to rule-based suggestions', async () => {
+    let calls = 0;
+    const api = buildApp({
+      createDescriber: () => async () => {
+        calls += 1;
+        throw new Anthropic.AuthenticationError(401, { type: 'authentication_error' }, 'invalid x-api-key', new Headers());
+      },
+    });
+    const start = await api.post('/api/scans').send({ url: `${fixtures.siteOrigin}/`, aiKey: KEY });
+    const scan = await waitForScan(api, start.body.scanId);
+    expect(scan.status).toBe('completed_with_errors'); // the fixture site has one missing page
+    expect(scan.report.totals.succeededPages).toBe(8);
+    expect(scan.ai).toEqual({ imageDescriptions: true, source: 'user', problem: 'key' });
+    expect(calls).toBe(1);
   });
 });
 

@@ -41,6 +41,8 @@ export default function App({ pollIntervalMs = 1000 }) {
     i18n,
   });
   const [url, setUrl] = useState('');
+  // Optional Anthropic key for AI image descriptions. Kept in memory only: never saved to storage or the address bar.
+  const [aiKey, setAiKey] = useState('');
   const [view, setView] = useState('scan');
   const [limits, setLimits] = useState(null);
   const inputRef = useRef(null);
@@ -140,7 +142,7 @@ export default function App({ pollIntervalMs = 1000 }) {
   function scanUrl(target) {
     // Ask while we still have the click: browsers ignore permission prompts that are not tied to a user action.
     if (!validateUrl(target).code) completionAlert.ask();
-    submit(target);
+    submit(target, aiKey);
   }
 
   function leaveReport() {
@@ -193,6 +195,11 @@ export default function App({ pollIntervalMs = 1000 }) {
                 if (inputError) clearInputError();
               }}
               onSubmit={() => scanUrl(url)}
+              aiKey={aiKey}
+              onAiKeyChange={(value) => {
+                setAiKey(value);
+                if (inputError?.code === 'INVALID_AI_KEY') clearInputError();
+              }}
               error={inputError}
               busy={busy}
               phase={phase}

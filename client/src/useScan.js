@@ -22,7 +22,7 @@ export function useScan({ pollIntervalMs = 1000, i18n } = {}) {
   i18nRef.current = i18n;
   const tr = (key, vars) => i18nRef.current?.t(key, vars) ?? key;
 
-  const submit = useCallback(async (rawUrl) => {
+  const submit = useCallback(async (rawUrl, aiKey) => {
     const checked = validateUrl(rawUrl);
     if (checked.code) {
       setInputError(checked);
@@ -36,7 +36,7 @@ export function useScan({ pollIntervalMs = 1000, i18n } = {}) {
     setAnnouncement(tr('announceChecking'));
 
     try {
-      const created = await startScan(rawUrl.trim());
+      const created = await startScan(rawUrl.trim(), aiKey);
       retries.current = 0;
       setScan(created);
       setPhase('scanning');

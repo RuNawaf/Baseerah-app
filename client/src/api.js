@@ -42,8 +42,10 @@ async function request(path, options) {
   return body;
 }
 
-export function startScan(url) {
-  return request('/api/scans', { method: 'POST', body: JSON.stringify({ url }) });
+/** aiKey is optional: an Anthropic API key used by the server for this scan only. Sent only when filled in. */
+export function startScan(url, aiKey) {
+  const key = typeof aiKey === 'string' ? aiKey.trim() : '';
+  return request('/api/scans', { method: 'POST', body: JSON.stringify(key ? { url, aiKey: key } : { url }) });
 }
 
 export function getScan(scanId) {

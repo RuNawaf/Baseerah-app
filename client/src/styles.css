@@ -532,6 +532,43 @@ pre {
   stroke-linecap: round;
 }
 
+.ai-key {
+  margin-top: 14px;
+}
+
+.ai-key summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: var(--fs-meta);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ai-key .field-label {
+  display: block;
+  margin-top: 12px;
+}
+
+.ai-key-input {
+  width: 100%;
+  max-width: 440px;
+  height: 44px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border: 2px solid var(--dark);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 1rem;
+}
+
+.ai-key-input[aria-invalid='true'] {
+  border-color: var(--fail);
+}
+
 .hero-links {
   display: flex;
   flex-wrap: wrap;
